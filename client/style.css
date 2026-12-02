@@ -29,6 +29,9 @@
     
     /* ---------- Intro ---------- */
     .intro {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
     min-height: 100vh;
     min-height: 100dvh;
     display: flex;
@@ -41,6 +44,29 @@
     linear-gradient(rgba(105,200,232,.05) 1px, transparent 1px) 0 var(--grid-y, 0px) / 100% var(--grid, 44px),
     radial-gradient(ellipse at 50% 40%, #172b42 0%, #0a111e 50%, #05080e 100%);
     animation: fadeIn .9s ease both;
+    }
+
+    .intro::before,
+    .intro::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    }
+
+    .intro::before {
+    background: url("city-silhouette.svg") center bottom / cover no-repeat;
+    opacity: .46;
+    }
+
+    .intro::after {
+    background: linear-gradient(180deg, rgba(5,8,14,.2) 0%, rgba(5,8,14,.16) 42%, rgba(5,8,14,.82) 100%);
+    }
+
+    .intro > * {
+    position: relative;
+    z-index: 1;
     }
     
     .top-label, .bottom-label {
@@ -151,7 +177,7 @@
     }
     
     #startButton {
-    margin-top: 36px;
+    margin-top: 0;
     padding: 17px 38px;
     background: transparent;
     color: #a9e8ff;
@@ -160,6 +186,16 @@
     font-size: 12px;
     text-transform: uppercase;
     }
+
+    .intro-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 12px;
+    margin-top: 36px;
+    }
+
     #startButton:hover {
     background: #1d7099;
     color: #fff;
@@ -2170,6 +2206,16 @@
     }
     }
 
+    .v3d-context-assessment .lab-workbench,
+    .v3d-context-assessment .interrogation-console,
+    .v3d-context-assessment .ai-workbench {
+    display: block;
+    }
+
+    .v3d-context-assessment .interview-desk {
+    width: 100%;
+    }
+
     /* ---------- Case 002 AI Analysis Centre Enhancements ---------- */
     .c2-ai-advisory-banner {
     background: rgba(242, 184, 75, 0.08);
@@ -2955,25 +3001,56 @@
     linear-gradient(180deg, rgba(1, 5, 11, 0.36) 0%, transparent 18%, transparent 76%, rgba(1, 5, 11, 0.5) 100%);
 }
 
-/* In-world assessment terminal: the 3D room stays visible behind the live form. */
+/* Live assessments sit in a room-side holographic terminal, not a blocking modal. */
 #v3dAssessmentConsole {
   position: fixed;
   z-index: 80;
-  top: 94px;
-  right: 18px;
-  bottom: 18px;
+  top: clamp(94px, 12vh, 132px);
+  right: clamp(18px, 3vw, 48px);
+  bottom: clamp(18px, 2.4vh, 30px);
   display: flex;
   flex-direction: column;
-  width: min(720px, 52vw);
-  min-width: 360px;
+  width: min(760px, 53vw);
+  min-width: 400px;
   color: #eaf7ff;
-  background: linear-gradient(155deg, rgba(7, 18, 31, 0.97), rgba(4, 10, 19, 0.96));
-  border: 1px solid rgba(105, 200, 232, 0.5);
-  border-radius: 12px;
-  box-shadow: 0 20px 70px rgba(0, 0, 0, 0.68), 0 0 28px rgba(56, 189, 248, 0.12);
+  background:
+    linear-gradient(135deg, rgba(14, 43, 62, 0.94), rgba(5, 15, 27, 0.9) 42%, rgba(3, 10, 19, 0.86)),
+    repeating-linear-gradient(0deg, transparent 0 3px, rgba(125, 211, 252, 0.018) 4px);
+  border: 1px solid var(--v3d-assessment-accent, #7dd3fc);
+  clip-path: polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+  box-shadow:
+    inset 0 0 0 1px rgba(125, 211, 252, 0.12),
+    0 22px 65px rgba(0, 0, 0, 0.48),
+    0 0 36px rgba(56, 189, 248, 0.16);
+  backdrop-filter: blur(7px) saturate(1.15);
   overflow: hidden;
   pointer-events: auto;
   text-shadow: none;
+  transform: perspective(1500px) rotateY(-1deg);
+  transform-origin: right center;
+  isolation: isolate;
+}
+
+#v3dAssessmentConsole::before,
+#v3dAssessmentConsole::after {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+}
+
+#v3dAssessmentConsole::before {
+  inset: 7px;
+  border: 1px solid var(--v3d-assessment-accent, rgba(125, 211, 252, 0.16));
+}
+
+#v3dAssessmentConsole::after {
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 3px;
+  background: linear-gradient(180deg, transparent, var(--v3d-assessment-accent, #7dd3fc) 14%, rgba(56, 189, 248, 0.24) 78%, transparent);
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.46);
 }
 
 #v3dAssessmentConsole[hidden] {
@@ -2981,14 +3058,17 @@
 }
 
 .v3d-assessment-header {
+  position: relative;
+  z-index: 1;
   flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 15px;
-  border-bottom: 1px solid rgba(105, 200, 232, 0.3);
-  background: rgba(3, 10, 18, 0.96);
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--v3d-assessment-accent, #7dd3fc);
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.13), rgba(3, 10, 18, 0.72) 58%);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.18);
 }
 
 .v3d-assessment-heading {
@@ -2999,7 +3079,7 @@
 }
 
 .v3d-assessment-heading span {
-  color: #75c9e8;
+  color: var(--v3d-assessment-accent, #8be1ff);
   font: 600 0.58rem/1.2 "Consolas", monospace;
   letter-spacing: 0.16em;
 }
@@ -3013,10 +3093,10 @@
 
 .v3d-assessment-close {
   flex: 0 0 auto;
-  border: 1px solid rgba(105, 200, 232, 0.5);
-  border-radius: 6px;
+  border: 1px solid var(--v3d-assessment-accent, #7dd3fc);
+  border-radius: 2px;
   padding: 8px 10px;
-  background: rgba(56, 189, 248, 0.12);
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.2), rgba(8, 24, 39, 0.72));
   color: #dcefff;
   font: 600 0.62rem/1.2 "Consolas", monospace;
   letter-spacing: 0.07em;
@@ -3025,24 +3105,26 @@
 
 .v3d-assessment-close:hover,
 .v3d-assessment-close:focus-visible {
-  border-color: #7dd3fc;
-  background: rgba(56, 189, 248, 0.24);
+  border-color: var(--v3d-assessment-accent, #7dd3fc);
+  background: rgba(56, 189, 248, 0.3);
   outline: 2px solid rgba(125, 211, 252, 0.35);
 }
 
 .v3d-assessment-body {
+  position: relative;
+  z-index: 1;
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  scrollbar-color: rgba(105, 200, 232, 0.48) transparent;
+  scrollbar-color: var(--v3d-assessment-accent, rgba(125, 211, 252, 0.52)) transparent;
 }
 
 .v3d-assessment-body::-webkit-scrollbar { width: 7px; }
 .v3d-assessment-body::-webkit-scrollbar-thumb {
-  border-radius: 8px;
-  background: rgba(105, 200, 232, 0.42);
+  border-radius: 0;
+  background: var(--v3d-assessment-accent, rgba(125, 211, 252, 0.48));
 }
 
 #v3dAssessmentConsole .stage-foreground {
@@ -3112,17 +3194,18 @@
 @media (max-width: 760px) {
   #v3dAssessmentConsole {
     top: auto;
-    right: 8px;
-    bottom: 8px;
-    left: 8px;
+    right: 10px;
+    bottom: 10px;
+    left: 10px;
     width: auto;
     min-width: 0;
-    height: min(68vh, 520px);
-    border-radius: 10px;
+    height: min(80vh, 720px);
+    transform: none;
+    backdrop-filter: blur(10px) saturate(1.1);
   }
 
   .v3d-assessment-header {
-    padding: 9px 10px;
+    padding: 11px 13px;
   }
 
   .v3d-assessment-heading span { font-size: 0.52rem; }
@@ -3131,7 +3214,7 @@
 
   #v3dAssessmentConsole .stage-foreground,
   #v3dAssessmentConsole .v3d-assessment-body > .newsroom {
-    padding: 12px 12px 22px;
+    padding: 12px 14px 22px;
   }
 }
 

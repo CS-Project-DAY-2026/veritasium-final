@@ -83,6 +83,35 @@
             "FORENSIC NOTE: Server ledger AC-2026-0419 shows V1 auto-expired at 18:02 and V2 posted at 18:04."
         }
       ],
+      labEvidences: [
+        {
+          id: "c1_docV1",
+          index: 0,
+          kind: "document",
+          placement: "station",
+          name: "Item 02: Emergency Notice — Version 1",
+          zone: "Forensic Lab // Document Comparison Bench",
+          summary: "Internal notice AC-2026-0419-V1, issued at 17:48 with a 15-minute provisional expiry."
+        },
+        {
+          id: "c1_docV2",
+          index: 1,
+          kind: "disk",
+          placement: "disk",
+          name: "Item 03: Version 2 Revision Disk",
+          zone: "Forensic Lab // Analyst Workstation",
+          summary: "A removable archive disk beside the workstation contains the 18:04 revised maintenance notice."
+        },
+        {
+          id: "c1_pubRecord",
+          index: 2,
+          kind: "server",
+          placement: "server",
+          name: "Item 04: Civic Feed Publication Record",
+          zone: "Forensic Lab // Secure Publication Server",
+          summary: "The server audit trail records the 17:48 publish, 18:02 expiry, and 18:04 replacement."
+        }
+      ],
       witnesses: [
         {
           id: "devon",
@@ -166,6 +195,7 @@
       newsroomSectionId: "newsroom002",
       hqSectionId: "hq002",
       routeSelector: "#route002 li",
+      labEvidenceIds: ["c2_ex4", "c2_ex5"],
       evidences: [
         {
           id: "c2_ex1",
@@ -222,6 +252,7 @@
           id: "c2_ex4",
           index: 3,
           kind: "bulletin",
+          placement: "server",
           name: "Exhibit 04: Municipal Transit & Grid Official Bulletin",
           zone: "Intake Theatre // Municipal Records Board",
           summary:
@@ -347,6 +378,7 @@
       newsroomSectionId: "newsroom003",
       hqSectionId: "hq003",
       routeSelector: "#route003 li",
+      labEvidenceIds: ["c3_ex4", "c3_ex5"],
       evidences: [
         {
           id: "c3_ex1",
@@ -420,6 +452,7 @@
           id: "c3_ex5",
           index: 4,
           kind: "archive",
+          placement: "server",
           name: "Exhibit 05: Official Civic Archive Entry (#ARC-2026-088)",
           zone: "Comparison Hall // Civic Archive Terminal",
           summary:
@@ -593,6 +626,16 @@
     const index = STAGE_ORDER.indexOf(stage);
     if (index <= 0) return index === 0;
     const previousStage = STAGE_ORDER[index - 1];
+
+    // The Forensic Lab gate must be driven by the actual intake record, not
+    // only by the authored 2D finish button. A resumed 3D session can already
+    // hold every exhibit while the hidden 2D controls have not been re-clicked.
+    if (previousStage === "newsroom") {
+      const expected = expectedEvidenceCount(caseKey);
+      const collected = worldCollectedIds(caseKey);
+      if (expected > 0 && collected.length >= expected) return true;
+    }
+
     const finishId = STAGE_FINISH_BUTTONS[caseKey] && STAGE_FINISH_BUTTONS[caseKey][previousStage];
     const finishButton = finishId && document.getElementById(finishId);
     if (finishButton && !finishButton.hidden && !finishButton.disabled) return true;
@@ -603,6 +646,53 @@
     } catch (_) {
       return false;
     }
+  }
+
+  function expectedEvidenceCount(caseKey) {
+    const catalog = CASE_EVIDENCE_CATALOG[caseKey];
+    return catalog && catalog.evidences ? catalog.evidences.length : 0;
+  }
+
+  function worldCollectedIds(caseKey) {
+    if (window.Veritasium3D && typeof window.Veritasium3D.getState === "function") {
+      const state = window.Veritasium3D.getState();
+      if (state && normalizeCaseId(state.caseId) === caseKey && Array.isArray(state.collected)) {
+        return state.collected.slice();
+      }
+    }
+    try {
+      const saved = JSON.parse(localStorage.getItem("veritasium-3d-progress-v1") || "{}");
+      if (saved && saved.evidence && Array.isArray(saved.evidence[caseKey])) {
+        return saved.evidence[caseKey].slice();
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  /**
+   * Reconciles the authored intake buttons with the 3D evidence ledger.
+   * Clicking a still-enabled control runs the original 2D handler, which keeps
+   * its Set, counter, telemetry and finish-button reveal exactly in sync.
+   */
+  function syncEvidenceButtonsFromWorld(caseKey, ids) {
+    const catalog = CASE_EVIDENCE_CATALOG[caseKey];
+    if (!catalog) return;
+    let buttons = [];
+    try {
+      buttons = Array.from(document.querySelectorAll(catalog.buttonSelector));
+    } catch (_) {
+      return;
+    }
+    const collected = new Set(Array.isArray(ids) ? ids : worldCollectedIds(caseKey));
+    buttons.forEach((button, index) => {
+      const evidence = catalog.evidences && catalog.evidences[index];
+      if (!evidence || !collected.has(evidence.id)) return;
+      if (!button.disabled) {
+        button.click();
+      } else {
+        button.classList.add("is-collected");
+      }
+    });
   }
 
   // A 2D "finish" action that should return the player to the next 3D room.
@@ -627,6 +717,7 @@
   let consoleOpenedFrom3D = false;
   let assessmentConsole = null;
   let assessmentContent = null;
+  let witnessAssessmentOpen = false;
 
   function releasePointerLockSafely() {
     try {
@@ -692,8 +783,18 @@
       window.Veritasium3D.init(canvas.id, {
         onCaseLaunch: (caseId) => launchCaseFrom3DHub(caseId),
         onEvidenceCollected: (ev) => syncEvidenceToGameJs(ev),
+        onInspectEvidence: (caseId, stage, ev) => openStageDossier(caseId, stage, ev && ev.id),
+        onStartWitnessInterview: (caseId, witnessId) => openWitnessInterviewConsole(caseId, witnessId),
+        onSyncEvidenceState: (caseId, ids) => syncEvidenceButtonsFromWorld(normalizeCaseId(caseId), ids),
+        onOpenLabBoard: (caseId) => openLabBoardConsole(caseId),
+        onOpenWitnessBoard: (caseId) => openWitnessBoardConsole(caseId),
+        onRequestLabVaultPin: (caseId) => openLabVaultPinConsole(caseId),
+        isItemAssessed: (caseId, itemId, stage) =>
+          !!(window.VeritasiumGame && window.VeritasiumGame.isItemAssessed &&
+            window.VeritasiumGame.isItemAssessed(caseId, itemId, stage)),
         canEnterStage: canEnterStage,
         onOpenStage: (caseId, stage) => openStageDossier(caseId, stage),
+        onOpenItemAssessment: (caseId, stage, itemId) => openStageDossier(caseId, stage, itemId),
         onCloseAssessment: () => closeAssessmentConsole(true),
         onReturnToHub: () => window.openAetherCityHub(),
         onCaseComplete: (caseId) => {
@@ -909,6 +1010,17 @@
   }
 
   function closeAssessmentConsole(hideScreen) {
+    if (witnessAssessmentOpen) {
+      witnessAssessmentOpen = false;
+      if (window.Veritasium3D && typeof window.Veritasium3D.endWitnessInterview === "function") {
+        window.Veritasium3D.endWitnessInterview();
+      }
+    }
+
+    if (typeof window.restoreV3dAssessmentContext === "function") {
+      window.restoreV3dAssessmentContext();
+    }
+
     if (assessmentContent) {
       const state = assessmentContent;
       if (state.content.parentNode && state.parent) {
@@ -927,13 +1039,16 @@
       const body = assessmentConsole.querySelector(".v3d-assessment-body");
       if (body && body.firstChild) body.removeChild(body.firstChild);
     }
+    if (window.Veritasium3D && typeof window.Veritasium3D.setAssessmentLayout === "function") {
+      window.Veritasium3D.setAssessmentLayout(false);
+    }
     if (window.Veritasium3D && typeof window.Veritasium3D.setControlsPaused === "function") {
       window.Veritasium3D.setControlsPaused(false);
     }
   }
 
-  function openAssessmentConsole(caseKey, screenId, title) {
-    closeAssessmentConsole(true);
+  function openAssessmentConsole(caseKey, screenId, title, preserveContext) {
+    if (!preserveContext) closeAssessmentConsole(true);
     const screen = document.getElementById(screenId);
     if (!screen) {
       console.error("[Veritasium3D Bridge] Assessment screen not found:", screenId);
@@ -965,10 +1080,12 @@
     };
 
     const catalog = CASE_EVIDENCE_CATALOG[caseKey];
+    panel.style.setProperty("--v3d-assessment-accent", (catalog && catalog.theme) || "#7dd3fc");
     panel.querySelector("[data-v3d-assessment-title]").textContent =
       ((catalog && catalog.code) || "CASE") + " // " + title;
     panel.hidden = false;
-    const firstControl = body.querySelector("button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])");
+    const firstControl = Array.from(body.querySelectorAll("button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])"))
+      .find((control) => control.getClientRects().length > 0);
     const closeButton = panel.querySelector(".v3d-assessment-close");
     (firstControl || closeButton).focus({ preventScroll: true });
     body.scrollTop = 0;
@@ -979,11 +1096,631 @@
     return true;
   }
 
+  function openEvidenceAssessmentConsole(caseKey, stage, itemId, title) {
+    const game = window.VeritasiumGame;
+    if (!game || typeof game.getEvidenceInspectionData !== "function" || typeof game.submitEvidenceAssessment !== "function") {
+      console.error("[Veritasium3D Bridge] Evidence assessment API is unavailable.");
+      if (window.Veritasium3D && window.Veritasium3D.notify) {
+        window.Veritasium3D.notify("ASSESSMENT UNAVAILABLE // evidence assessment service did not load.", true);
+      }
+      return false;
+    }
+
+    const assessment = game.getEvidenceInspectionData(caseKey, itemId);
+    if (!assessment) {
+      console.error("[Veritasium3D Bridge] Evidence assessment not found:", caseKey, itemId);
+      if (window.Veritasium3D && window.Veritasium3D.notify) {
+        window.Veritasium3D.notify("ASSESSMENT UNAVAILABLE // evidence record not found.", true);
+      }
+      return false;
+    }
+
+    closeAssessmentConsole(true);
+    const panel = ensureAssessmentConsole();
+    const body = panel.querySelector(".v3d-assessment-body");
+    const catalog = CASE_EVIDENCE_CATALOG[caseKey];
+    panel.style.setProperty("--v3d-assessment-accent", (catalog && catalog.theme) || "#7dd3fc");
+    panel.querySelector("[data-v3d-assessment-title]").textContent =
+      ((catalog && catalog.code) || "CASE") + " // " + title;
+    body.replaceChildren();
+
+    const content = document.createElement("section");
+    content.className = "lab-section v3d-item-assessment";
+
+    const evidence = document.createElement("div");
+    evidence.className = "v3d-item-evidence";
+    evidence.innerHTML = assessment.evidenceHtml || "<p>No evidence preview is available for this record.</p>";
+    content.appendChild(evidence);
+
+    const fields = document.createElement("div");
+    fields.className = "forensic-assessment";
+    const fieldControls = [];
+    (assessment.questions || []).forEach((question, index) => {
+      if (question.groupHeader) {
+        const groupHeader = document.createElement("h3");
+        groupHeader.className = "lab-step-tag";
+        groupHeader.textContent = question.groupHeader;
+        fields.appendChild(groupHeader);
+      }
+
+      const label = document.createElement("label");
+      label.className = "field-label";
+      label.textContent = question.label || "Classify the evidence:";
+
+      const select = document.createElement("select");
+      select.className = "forensic-select";
+      select.id = "v3dAssessmentField" + index;
+      (question.options || []).forEach((option) => {
+        const optionElement = document.createElement("option");
+        optionElement.value = option.value;
+        optionElement.textContent = option.text;
+        select.appendChild(optionElement);
+      });
+      select.value = question.savedValue || "";
+      label.htmlFor = select.id;
+      fields.appendChild(label);
+      fields.appendChild(select);
+      fieldControls.push({ id: question.id, select: select });
+    });
+
+    const submit = document.createElement("button");
+    submit.type = "button";
+    submit.className = "case-btn primary";
+    submit.textContent = "Record Evidence Assessment";
+    fields.appendChild(submit);
+
+    const status = document.createElement("p");
+    status.className = "status";
+    status.setAttribute("role", "status");
+    status.textContent = assessment.isCompleted ? "Previously verified assessment loaded." : "";
+    fields.appendChild(status);
+    content.appendChild(fields);
+    body.appendChild(content);
+
+    submit.addEventListener("click", () => {
+      const values = {};
+      fieldControls.forEach((field) => {
+        values[field.id] = field.select.value;
+      });
+      const result = game.submitEvidenceAssessment(caseKey, itemId, values);
+      status.textContent = result.message || (result.ok ? "Assessment recorded." : "Assessment could not be recorded.");
+      status.className = "status " + (result.ok ? "true-feedback" : "false-feedback");
+      if (result.ok) {
+        submit.disabled = true;
+        if (window.Veritasium3D && typeof window.Veritasium3D.refreshRoomVisuals === "function") {
+          window.Veritasium3D.refreshRoomVisuals(caseKey, stage);
+        }
+      }
+    });
+
+    panel.hidden = false;
+    releasePointerLockSafely();
+    if (window.Veritasium3D && typeof window.Veritasium3D.setControlsPaused === "function") {
+      window.Veritasium3D.setControlsPaused(true);
+    }
+    const firstSelect = fieldControls.length ? fieldControls[0].select : null;
+    (firstSelect || panel.querySelector(".v3d-assessment-close")).focus({ preventScroll: true });
+    body.scrollTop = 0;
+    return true;
+  }
+
+  function openLabBoardConsole(caseId) {
+    const key = normalizeCaseId(caseId);
+    const game = window.VeritasiumGame;
+    if (!game || typeof game.getLabBoardData !== "function") {
+      console.error("[Veritasium3D Bridge] Lab board API is unavailable.");
+      if (window.Veritasium3D && window.Veritasium3D.notify) {
+        window.Veritasium3D.notify("LAB BOARD UNAVAILABLE // correlation service did not load.", true);
+      }
+      return false;
+    }
+
+    closeAssessmentConsole(true);
+    const panel = ensureAssessmentConsole();
+    const body = panel.querySelector(".v3d-assessment-body");
+    const catalog = CASE_EVIDENCE_CATALOG[key];
+    panel.style.setProperty("--v3d-assessment-accent", (catalog && catalog.theme) || "#7dd3fc");
+    panel.querySelector("[data-v3d-assessment-title]").textContent =
+      ((catalog && catalog.code) || "CASE") + " // FORENSIC CORRELATION BOARD";
+
+    const render = (feedback) => {
+      const data = game.getLabBoardData(key);
+      body.replaceChildren();
+      const section = document.createElement("section");
+      section.className = "lab-section v3d-lab-board";
+      const heading = document.createElement("div");
+      heading.className = "lab-section-head";
+      const title = document.createElement("h3");
+      title.textContent = data.title || "Forensic Workbench";
+      const subtitle = document.createElement("p");
+      subtitle.textContent = data.subtitle || "";
+      heading.appendChild(title);
+      section.appendChild(heading);
+      section.appendChild(subtitle);
+
+      if (data.mode === "links" && Array.isArray(data.nodes) && typeof game.submitLabBoardLink === "function") {
+        const controls = document.createElement("div");
+        controls.className = "forensic-assessment";
+        const first = document.createElement("select");
+        first.className = "forensic-select";
+        const second = document.createElement("select");
+        second.className = "forensic-select";
+        [first, second].forEach((select, index) => {
+          const placeholder = document.createElement("option");
+          placeholder.value = "";
+          placeholder.textContent = index === 0 ? "-- Select first record --" : "-- Select linked record --";
+          select.appendChild(placeholder);
+          data.nodes.forEach((node) => {
+            const option = document.createElement("option");
+            option.value = node.id;
+            option.textContent = node.label;
+            select.appendChild(option);
+          });
+          controls.appendChild(select);
+        });
+        const linkButton = document.createElement("button");
+        linkButton.type = "button";
+        linkButton.className = "case-btn primary";
+        linkButton.textContent = "Verify Evidence Link";
+        controls.appendChild(linkButton);
+        const status = document.createElement("p");
+        status.className = "status";
+        status.setAttribute("role", "status");
+        status.textContent = feedback || "";
+        controls.appendChild(status);
+        const established = document.createElement("div");
+        established.className = "evidence-reference-box";
+        const establishedTitle = document.createElement("strong");
+        establishedTitle.textContent = "Verified links: " + (data.established || []).length + " / " + (data.requiredCount || 0);
+        established.appendChild(establishedTitle);
+        (data.established || []).forEach((link) => {
+          const item = document.createElement("p");
+          item.textContent = link.label || link.key;
+          established.appendChild(item);
+        });
+        linkButton.addEventListener("click", () => {
+          const result = game.submitLabBoardLink(key, first.value, second.value);
+          if (result.ok) {
+            render(result.message);
+          } else {
+            status.textContent = result.message || "Evidence link could not be verified.";
+            status.className = "status false-feedback";
+          }
+        });
+        section.appendChild(controls);
+        section.appendChild(established);
+      } else if (data.mode === "compare") {
+        const comparison = document.createElement("div");
+        comparison.className = "v3d-lab-comparison";
+        comparison.innerHTML = data.compareHtml || "<p>Comparison records are unavailable.</p>";
+        section.appendChild(comparison);
+        if (feedback) {
+          const status = document.createElement("p");
+          status.className = "status true-feedback";
+          status.textContent = feedback;
+          section.appendChild(status);
+        }
+      } else {
+        const status = document.createElement("p");
+        status.className = "status";
+        status.textContent = "Claim evaluations recorded: " + (data.evaluatedCount || 0) +
+          (data.methodologyDone ? " // methodology review complete." : " // methodology review pending.");
+        section.appendChild(status);
+      }
+
+      body.appendChild(section);
+    };
+
+    render("");
+    panel.hidden = false;
+    releasePointerLockSafely();
+    if (window.Veritasium3D && typeof window.Veritasium3D.setControlsPaused === "function") {
+      window.Veritasium3D.setControlsPaused(true);
+    }
+    panel.querySelector(".v3d-assessment-close").focus({ preventScroll: true });
+    return true;
+  }
+
+  function openLabVaultPinConsole(caseId) {
+    const key = normalizeCaseId(caseId);
+    closeAssessmentConsole(true);
+    const panel = ensureAssessmentConsole();
+    const body = panel.querySelector(".v3d-assessment-body");
+    const catalog = CASE_EVIDENCE_CATALOG[key];
+    panel.style.setProperty("--v3d-assessment-accent", (catalog && catalog.theme) || "#7dd3fc");
+    panel.querySelector("[data-v3d-assessment-title]").textContent =
+      ((catalog && catalog.code) || "CASE") + " // SECURE SERVER ACCESS";
+    body.replaceChildren();
+
+    const section = document.createElement("section");
+    section.className = "lab-section v3d-vault-pin";
+    const heading = document.createElement("h3");
+    heading.textContent = "Secure Server // PIN Verification";
+    const prompt = document.createElement("p");
+    prompt.textContent = "Enter the four-digit access PIN recovered from the analyst whiteboard.";
+    const input = document.createElement("input");
+    input.type = "text";
+    input.inputMode = "numeric";
+    input.maxLength = 4;
+    input.autocomplete = "off";
+    input.setAttribute("aria-label", "Four-digit server PIN");
+    input.className = "forensic-select";
+    const submit = document.createElement("button");
+    submit.type = "button";
+    submit.className = "case-btn primary";
+    submit.textContent = "Unlock Secure Server";
+    const status = document.createElement("p");
+    status.className = "status";
+    status.setAttribute("role", "status");
+    submit.addEventListener("click", () => {
+      if (!window.Veritasium3D || typeof window.Veritasium3D.submitLabVaultPin !== "function") {
+        status.textContent = "Server access unavailable // reload the 3D scene and try again.";
+        status.className = "status false-feedback";
+        return;
+      }
+      const result = window.Veritasium3D.submitLabVaultPin(key, input.value);
+      status.textContent = result.message || (result.ok ? "Server unlocked." : "PIN rejected.");
+      status.className = "status " + (result.ok ? "true-feedback" : "false-feedback");
+      if (result.ok) {
+        submit.disabled = true;
+        input.disabled = true;
+        if (window.Veritasium3D.refreshRoomVisuals) {
+          window.Veritasium3D.refreshRoomVisuals(key, "lab");
+        }
+      }
+    });
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") submit.click();
+    });
+    section.appendChild(heading);
+    section.appendChild(prompt);
+    section.appendChild(input);
+    section.appendChild(submit);
+    section.appendChild(status);
+    body.appendChild(section);
+    panel.hidden = false;
+    releasePointerLockSafely();
+    if (window.Veritasium3D && typeof window.Veritasium3D.setControlsPaused === "function") {
+      window.Veritasium3D.setControlsPaused(true);
+    }
+    input.focus({ preventScroll: true });
+    return true;
+  }
+
+  function openWitnessInterviewConsole(caseId, witnessId) {
+    const key = normalizeCaseId(caseId);
+    const game = window.VeritasiumGame;
+    if (!game || typeof game.getWitnessData !== "function" ||
+        typeof game.askWitnessQuestion !== "function" ||
+        typeof game.submitWitnessEvaluation !== "function") {
+      console.error("[Veritasium3D Bridge] Witness interview API is unavailable.");
+      if (window.Veritasium3D && window.Veritasium3D.notify) {
+        window.Veritasium3D.notify("WITNESS INTERVIEW UNAVAILABLE // interview service did not load.", true);
+      }
+      if (window.Veritasium3D && window.Veritasium3D.endWitnessInterview) {
+        window.Veritasium3D.endWitnessInterview();
+      }
+      return false;
+    }
+
+    let witness = game.getWitnessData(key, witnessId);
+    if (!witness) {
+      console.error("[Veritasium3D Bridge] Witness record not found:", key, witnessId);
+      if (window.Veritasium3D && window.Veritasium3D.notify) {
+        window.Veritasium3D.notify("WITNESS RECORD UNAVAILABLE // no interview record was found.", true);
+      }
+      if (window.Veritasium3D && window.Veritasium3D.endWitnessInterview) {
+        window.Veritasium3D.endWitnessInterview();
+      }
+      return false;
+    }
+
+    closeAssessmentConsole(true);
+    activeCaseKey = key;
+    activeStage = "witness";
+    consoleOpenedFrom3D = true;
+    const panel = ensureAssessmentConsole();
+    const body = panel.querySelector(".v3d-assessment-body");
+    const catalog = CASE_EVIDENCE_CATALOG[key];
+    panel.style.setProperty("--v3d-assessment-accent", (catalog && catalog.theme) || "#7dd3fc");
+
+    const render = (feedback, failed) => {
+      witness = game.getWitnessData(key, witnessId);
+      body.replaceChildren();
+
+      const section = document.createElement("section");
+      section.className = "lab-section v3d-witness-interview";
+      const heading = document.createElement("div");
+      heading.className = "lab-section-head";
+      const headingCopy = document.createElement("div");
+      const tag = document.createElement("span");
+      tag.className = "lab-step-tag";
+      tag.textContent = "WITNESS INTERVIEW // " + (witness.idTag || witnessId);
+      const name = document.createElement("h3");
+      name.textContent = witness.name || "Witness";
+      headingCopy.appendChild(tag);
+      headingCopy.appendChild(name);
+      heading.appendChild(headingCopy);
+      section.appendChild(heading);
+
+      const role = document.createElement("p");
+      role.textContent = witness.role || "";
+      section.appendChild(role);
+      if (witness.context) {
+        const context = document.createElement("p");
+        context.className = "evidence-reference-box";
+        context.textContent = witness.context;
+        section.appendChild(context);
+      }
+
+      const questionsSection = document.createElement("div");
+      questionsSection.className = "forensic-assessment";
+      const questionsHeading = document.createElement("h4");
+      questionsHeading.textContent = "Interview Questions";
+      questionsSection.appendChild(questionsHeading);
+      const questionStatus = document.createElement("p");
+      questionStatus.className = "status";
+      questionStatus.textContent = "Choose a question to record the witness response.";
+      questionsSection.appendChild(questionStatus);
+      (witness.questions || []).forEach((question) => {
+        const questionButton = document.createElement("button");
+        questionButton.type = "button";
+        questionButton.className = "case-btn";
+        questionButton.textContent = (question.asked ? "REVIEW // " : "ASK // ") + question.q;
+        questionButton.addEventListener("click", () => {
+          const response = game.askWitnessQuestion(key, witnessId, question.index);
+          if (!response) {
+            questionStatus.textContent = "Question unavailable // try another interview prompt.";
+            questionStatus.className = "status false-feedback";
+            return;
+          }
+          if (window.Veritasium3D && typeof window.Veritasium3D.triggerWitnessSpeak === "function") {
+            window.Veritasium3D.triggerWitnessSpeak(2600);
+          }
+          render("");
+        });
+        questionsSection.appendChild(questionButton);
+      });
+
+      const response = witness.currentResponse;
+      if (response) {
+        const answer = document.createElement("div");
+        answer.className = "evidence-reference-box";
+        const answerHeading = document.createElement("h4");
+        answerHeading.textContent = "Recorded Response // Question " + (response.index + 1);
+        const answerText = document.createElement("p");
+        answerText.textContent = response.answer || "";
+        answer.appendChild(answerHeading);
+        answer.appendChild(answerText);
+        [
+          ["Witness knowledge", response.knows],
+          ["Second-hand information", response.heard],
+          ["Unconfirmed limits", response.unconfirmed]
+        ].forEach(([labelText, value]) => {
+          if (!value) return;
+          const detail = document.createElement("p");
+          const label = document.createElement("strong");
+          label.textContent = labelText + ": ";
+          detail.appendChild(label);
+          detail.appendChild(document.createTextNode(value));
+          answer.appendChild(detail);
+        });
+        questionsSection.appendChild(answer);
+      }
+
+      section.appendChild(questionsSection);
+
+      if (witness.allAsked && Array.isArray(witness.evalFields)) {
+        const evaluation = document.createElement("div");
+        evaluation.className = "forensic-assessment";
+        const evaluationHeading = document.createElement("h4");
+        evaluationHeading.textContent = "Assess the Testimony";
+        evaluation.appendChild(evaluationHeading);
+        const controls = [];
+        witness.evalFields.forEach((field, index) => {
+          const label = document.createElement("label");
+          label.className = "field-label";
+          label.textContent = field.label || "Classify the testimony:";
+          const select = document.createElement("select");
+          select.className = "forensic-select";
+          select.id = "v3dWitnessField" + index;
+          (field.options || []).forEach((option) => {
+            const optionElement = document.createElement("option");
+            optionElement.value = option.value;
+            optionElement.textContent = option.text;
+            select.appendChild(optionElement);
+          });
+          select.value = field.savedValue || "";
+          label.htmlFor = select.id;
+          evaluation.appendChild(label);
+          evaluation.appendChild(select);
+          controls.push(select);
+        });
+        const submit = document.createElement("button");
+        submit.type = "button";
+        submit.className = "case-btn primary";
+        submit.textContent = witness.isEvaluated ? "Assessment Recorded" : "Record Witness Assessment";
+        submit.disabled = !!witness.isEvaluated;
+        evaluation.appendChild(submit);
+        const status = document.createElement("p");
+        status.className = "status" + (failed ? " false-feedback" : "");
+        status.setAttribute("role", "status");
+        status.textContent = feedback || (witness.isEvaluated ? "Witness assessment is verified." : "");
+        evaluation.appendChild(status);
+        submit.addEventListener("click", () => {
+          const result = game.submitWitnessEvaluation(
+            key,
+            witnessId,
+            controls[0] ? controls[0].value : "",
+            controls[1] ? controls[1].value : ""
+          );
+          if (result.ok) {
+            render(result.message, false);
+            if (window.Veritasium3D && typeof window.Veritasium3D.refreshRoomVisuals === "function") {
+              window.Veritasium3D.refreshRoomVisuals(key, "witness");
+            }
+          } else {
+            status.textContent = result.message || "Witness assessment could not be recorded.";
+            status.className = "status false-feedback";
+          }
+        });
+        section.appendChild(evaluation);
+      } else {
+        const progress = document.createElement("p");
+        progress.className = "status";
+        const answered = (witness.questions || []).filter((question) => question.asked).length;
+        progress.textContent = "Ask each question to unlock the witness assessment (" +
+          answered + " / " + (witness.questions || []).length + ").";
+        section.appendChild(progress);
+      }
+
+      if (feedback && !witness.allAsked) {
+        const note = document.createElement("p");
+        note.className = "status" + (failed ? " false-feedback" : " true-feedback");
+        note.textContent = feedback;
+        section.appendChild(note);
+      }
+      body.appendChild(section);
+    };
+
+    render("");
+    panel.querySelector("[data-v3d-assessment-title]").textContent =
+      ((catalog && catalog.code) || "CASE") + " // WITNESS INTERVIEW";
+    panel.hidden = false;
+    witnessAssessmentOpen = true;
+    releasePointerLockSafely();
+    if (window.Veritasium3D && typeof window.Veritasium3D.setControlsPaused === "function") {
+      window.Veritasium3D.setControlsPaused(true);
+    }
+    panel.querySelector(".v3d-assessment-close").focus({ preventScroll: true });
+    return true;
+  }
+
+  function openWitnessBoardConsole(caseId) {
+    const key = normalizeCaseId(caseId);
+    const game = window.VeritasiumGame;
+    if (!game || typeof game.getWitnessBoardData !== "function") {
+      console.error("[Veritasium3D Bridge] Witness board API is unavailable.");
+      if (window.Veritasium3D && window.Veritasium3D.notify) {
+        window.Veritasium3D.notify("WITNESS BOARD UNAVAILABLE // synthesis service did not load.", true);
+      }
+      return false;
+    }
+
+    closeAssessmentConsole(true);
+    activeCaseKey = key;
+    activeStage = "witness";
+    consoleOpenedFrom3D = true;
+    const panel = ensureAssessmentConsole();
+    const body = panel.querySelector(".v3d-assessment-body");
+    const catalog = CASE_EVIDENCE_CATALOG[key];
+    panel.style.setProperty("--v3d-assessment-accent", (catalog && catalog.theme) || "#7dd3fc");
+    panel.querySelector("[data-v3d-assessment-title]").textContent =
+      ((catalog && catalog.code) || "CASE") + " // WITNESS SYNTHESIS BOARD";
+
+    const render = (feedback) => {
+      const data = game.getWitnessBoardData(key);
+      body.replaceChildren();
+      const section = document.createElement("section");
+      section.className = "lab-section v3d-witness-board";
+      const heading = document.createElement("div");
+      heading.className = "lab-section-head";
+      const title = document.createElement("h3");
+      title.textContent = data.title || "Witness Synthesis";
+      heading.appendChild(title);
+      section.appendChild(heading);
+      const subtitle = document.createElement("p");
+      subtitle.textContent = data.subtitle || "";
+      section.appendChild(subtitle);
+
+      if (data.mode === "links" && Array.isArray(data.nodes) &&
+          typeof game.submitWitnessBoardLink === "function") {
+        const controls = document.createElement("div");
+        controls.className = "forensic-assessment";
+        const selects = [];
+        [0, 1].forEach((index) => {
+          const select = document.createElement("select");
+          select.className = "forensic-select";
+          const placeholder = document.createElement("option");
+          placeholder.value = "";
+          placeholder.textContent = index === 0 ? "-- Select first item --" : "-- Select linked item --";
+          select.appendChild(placeholder);
+          data.nodes.forEach((node) => {
+            const option = document.createElement("option");
+            option.value = node.id;
+            option.textContent = node.label;
+            select.appendChild(option);
+          });
+          selects.push(select);
+          controls.appendChild(select);
+        });
+        const submit = document.createElement("button");
+        submit.type = "button";
+        submit.className = "case-btn primary";
+        submit.textContent = "Verify Testimony Link";
+        controls.appendChild(submit);
+        const status = document.createElement("p");
+        status.className = "status";
+        status.setAttribute("role", "status");
+        status.textContent = feedback || "";
+        controls.appendChild(status);
+        const established = document.createElement("div");
+        established.className = "evidence-reference-box";
+        const establishedTitle = document.createElement("strong");
+        establishedTitle.textContent = "Verified links: " + (data.established || []).length +
+          " / " + (data.requiredCount || 0);
+        established.appendChild(establishedTitle);
+        (data.established || []).forEach((link) => {
+          const item = document.createElement("p");
+          item.textContent = link.label || link.key;
+          established.appendChild(item);
+        });
+        submit.addEventListener("click", () => {
+          const result = game.submitWitnessBoardLink(key, selects[0].value, selects[1].value);
+          if (result.ok) {
+            render(result.message);
+          } else {
+            status.textContent = result.message || "Testimony link could not be verified.";
+            status.className = "status false-feedback";
+          }
+        });
+        section.appendChild(controls);
+        section.appendChild(established);
+      } else {
+        const facts = Array.isArray(data.facts) ? data.facts : [];
+        if (facts.length) {
+          const list = document.createElement("ul");
+          facts.forEach((fact) => {
+            const item = document.createElement("li");
+            item.textContent = fact;
+            list.appendChild(item);
+          });
+          section.appendChild(list);
+        } else {
+          const empty = document.createElement("p");
+          empty.className = "status";
+          empty.textContent = "No witness answers have been logged yet. Interview a witness to populate this board.";
+          section.appendChild(empty);
+        }
+      }
+      body.appendChild(section);
+    };
+
+    render("");
+    panel.hidden = false;
+    releasePointerLockSafely();
+    if (window.Veritasium3D && typeof window.Veritasium3D.setControlsPaused === "function") {
+      window.Veritasium3D.setControlsPaused(true);
+    }
+    panel.querySelector(".v3d-assessment-close").focus({ preventScroll: true });
+    return true;
+  }
+
   /**
    * Mounts the authored assessment controls in a diegetic side terminal while
    * leaving the 3D room visible and the original scoring logic intact.
    */
-  function openStageDossier(caseKey, stage) {
+  function openStageDossier(caseKey, stage, itemId) {
     const key = normalizeCaseId(caseKey);
     const stageKey = stage === "intake" ? "newsroom" : stage;
     if (!canEnterStage(key, stageKey)) {
@@ -992,12 +1729,9 @@
       }
       return;
     }
-    if (stageKey === "newsroom" && !(window.isAdminTestBypass && window.isAdminTestBypass())) {
-      const state = window.Veritasium3D && window.Veritasium3D.getState
-        ? window.Veritasium3D.getState()
-        : null;
-      const expected = CASE_EVIDENCE_CATALOG[key].evidences.length;
-      if (!state || state.collected.length < expected) {
+    if (stageKey === "newsroom" && !itemId && !(window.isAdminTestBypass && window.isAdminTestBypass())) {
+      const expected = expectedEvidenceCount(key);
+      if (worldCollectedIds(key).length < expected) {
         if (window.Veritasium3D && window.Veritasium3D.notify) {
           window.Veritasium3D.notify("SEARCH THE NEWSROOM AND LOG EVERY HIDDEN EXHIBIT BEFORE OPENING THE INTAKE ASSESSMENT.", true);
         }
@@ -1043,6 +1777,50 @@
       ai: "AI CENTRE // CLAIM AUDIT",
       verdict: "VERDICT CHAMBER // FINAL RULING"
     }[stageKey] || "CASE ASSESSMENT";
+
+    if ((stageKey === "lab" || stageKey === "newsroom") && itemId) {
+      openEvidenceAssessmentConsole(key, stageKey, itemId, title);
+      return;
+    }
+
+    if (stageKey === "lab" && !itemId) {
+      openAssessmentConsole(key, screenId, title);
+      return;
+    }
+
+    if (stageKey === "witness" && itemId) {
+      openWitnessInterviewConsole(key, itemId);
+      return;
+    }
+
+    if (["witness", "ai"].indexOf(stageKey) !== -1) {
+      if (!itemId) {
+        closeAssessmentConsole(true);
+        return;
+      }
+      closeAssessmentConsole(true);
+      const context = typeof window.prepareV3dAssessment === "function"
+        ? window.prepareV3dAssessment(key, stageKey, itemId)
+        : null;
+      if (!context || !context.showConsole) {
+        if (context && context.reader && window.Veritasium3D && typeof window.Veritasium3D.updateReader === "function") {
+          window.Veritasium3D.updateReader(context.reader);
+        }
+        if (typeof window.restoreV3dAssessmentContext === "function") {
+          window.restoreV3dAssessmentContext();
+        }
+        return;
+      }
+      if (!openAssessmentConsole(key, screenId, title, true)) return;
+      if (window.Veritasium3D && typeof window.Veritasium3D.setAssessmentLayout === "function") {
+        window.Veritasium3D.setAssessmentLayout(true);
+      }
+      if (context.reader && window.Veritasium3D && typeof window.Veritasium3D.updateReader === "function") {
+        window.Veritasium3D.updateReader(context.reader);
+      }
+      return;
+    }
+
     openAssessmentConsole(key, screenId, title);
   }
 

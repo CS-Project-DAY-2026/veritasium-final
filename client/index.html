@@ -49,7 +49,11 @@
                 <p class="status" id="nameGateError" role="status" style="margin-top:8px;"></p>
             </div>
 
-            <button id="startButton" type="button">Enter the city</button>
+            <div class="intro-actions">
+                <button id="startButton" type="button">Enter the city</button>
+                <button id="resumeSavedButton" type="button" class="secondary-btn" hidden>Resume Saved Investigation</button>
+            </div>
+            <p class="status" id="resumeSavedStatus" role="status" style="margin-top:10px;"></p>
         </div>
 
         <footer class="bottom-label">Accountability &nbsp;•&nbsp; Integrity &nbsp;•&nbsp; Responsibility</footer>
@@ -3122,7 +3126,7 @@ function computeVerdictScores(answerPoints) {
         Math.min(t.witnessCluesReviewed, 3) +
         Math.min(t.witnessQuestionsAsked, 6) +
         Math.min(t.aiPromptsQueried, 3);
-    const accountability = Math.round((totalDiligenceActions / 18) * weights.accountability);
+    const accountability = Math.max(0, Math.min(weights.accountability, Math.round((totalDiligenceActions / 18) * weights.accountability)));
 
     const totalEvaluations =
         Math.min(t.labArtifactsVerified, 4) +
@@ -3130,8 +3134,9 @@ function computeVerdictScores(answerPoints) {
         Math.min(t.aiAuditsCompleted, 3);
     const totalEvalMistakes =
         t.labArtifactMistakes + t.witnessEvalMistakes + t.aiAuditMistakes;
-    const rawIntegrity = (totalEvaluations / 9) * weights.integrity;
-    const integrity = Math.max(0, Math.round(rawIntegrity - totalEvalMistakes * 2));
+    const rawIntegrity = Math.round((totalEvaluations / 9) * weights.integrity);
+    const integrityDeduction = Math.min(rawIntegrity, totalEvalMistakes * 2);
+    const integrity = Math.max(0, rawIntegrity - integrityDeduction);
 
     const totalCorrelations =
         Math.min(t.labLinksEstablished, 3) +
@@ -3139,12 +3144,15 @@ function computeVerdictScores(answerPoints) {
         Math.min(t.aiLinksReconciled, 3);
     const totalLinkMistakes =
         t.labLinkMistakes + t.witnessLinkMistakes + t.aiLinkMistakes;
-    const rawResponsibility = (totalCorrelations / 9) * weights.responsibility;
-    const responsibility = Math.round(Math.max(0, rawResponsibility - totalLinkMistakes * (weights.responsibility / 20)));
+    const rawResponsibility = Math.round((totalCorrelations / 9) * weights.responsibility);
+    const responsibilityDeduction = Math.min(rawResponsibility, Math.round(totalLinkMistakes * (weights.responsibility / 20)));
+    const responsibility = Math.max(0, rawResponsibility - responsibilityDeduction);
 
     const writtenVerdictPoints = Math.max(0, Math.min(weights.writtenVerdict, Math.round(answerPoints || 0)));
-    const total = accountability + integrity + responsibility + writtenVerdictPoints;
+    const total = Math.max(0, Math.min(100, accountability + integrity + responsibility + writtenVerdictPoints));
     const totalMistakes = totalEvalMistakes + totalLinkMistakes;
+    const pointsAwarded = accountability + rawIntegrity + rawResponsibility + writtenVerdictPoints;
+    const deductions = integrityDeduction + responsibilityDeduction;
 
     let rank = "PROVISIONAL ANALYST";
     if (total >= 95 && totalMistakes === 0) {
@@ -3157,12 +3165,22 @@ function computeVerdictScores(answerPoints) {
         rank = "C-RANK // JUNIOR REVIEWER";
     }
 
+    const explanation =
+        totalMistakes === 0 && total >= 95
+            ? "Exemplary investigation: you discovered every exhibit, verified the primary server ledger against witness testimony, exposed AI overreach, and kept unverified intent open."
+            : `Earned ${pointsAwarded} base points with ${deductions} point${deductions === 1 ? "" : "s"} deducted for ${totalMistakes} earlier misclassification${totalMistakes === 1 ? "" : "s"}.`;
+
     return {
-        total,
-        accountability,
-        integrity,
-        responsibility,
-        writtenVerdictPoints,
+        total: Number.isFinite(total) ? total : 0,
+        accountability: Number.isFinite(accountability) ? accountability : 0,
+        integrity: Number.isFinite(integrity) ? integrity : 0,
+        responsibility: Number.isFinite(responsibility) ? responsibility : 0,
+        writtenVerdictPoints: Number.isFinite(writtenVerdictPoints) ? writtenVerdictPoints : 0,
+        pointsAwarded: Number.isFinite(pointsAwarded) ? pointsAwarded : 0,
+        deductions: Number.isFinite(deductions) ? deductions : 0,
+        integrityDeduction,
+        responsibilityDeduction,
+        explanation,
         rank,
         totalMistakes,
         totalEvalMistakes,
@@ -3217,7 +3235,7 @@ function closeCasePreview() {
     if (!casePreviewPanel) return;
     casePreviewPanel.hidden = true;
     clearPreviewHighlight();
-    caseSelectionStatus.textContent = "Cases 001 and 002 are playable. Select a dossier to launch or preview upcoming files.";
+    caseSelectionStatus.textContent = "Cases 001, 002, and 003 are playable. Select a dossier to launch or preview upcoming files.";
 }
 
 function openCasePreview(caseId) {
@@ -3832,7 +3850,7 @@ function initCase002Lab() {
 
         c2SubmitMatrixBtn.addEventListener("click", () => {
             let allCorrect = true;
-            let tempEvaluated = new Set();
+            let tempEvaluated = new Set(evaluatedClaims002);
 
             case002ClaimEvaluations.forEach(item => {
                 const evSelect = document.getElementById(`ev-${item.id}`);
@@ -3840,7 +3858,7 @@ function initCase002Lab() {
                 const badge = document.getElementById(`badge-${item.id}`);
                 const card = document.getElementById(`matrix-card-${item.id}`);
 
-                if (!evSelect || !stSelect) return;
+                if (!evSelect || !stSelect || !card || card.hidden || evaluatedClaims002.has(item.id)) return;
 
                 if (evSelect.value === item.correctEvidence && stSelect.value === item.correctStatus) {
                     tempEvaluated.add(item.id);
@@ -4554,41 +4572,55 @@ function updateCase002VerdictProgress() {
 }
 
 function computeCase002AirScores() {
-    // Weights: Accountability 25, Integrity 35, Responsibility 40 (Total = 100)
+    const weights = AIR_WEIGHT_CONFIG.case002;
     const intakeDiligence = Math.min(collectedEvidence002.size, 5) / 5; // 5 pts
     const labDiligence = Math.min(inspectedExhibits002.size, 5) / 5; // 5 pts
     const witnessDiligence = Math.min(askedQuestionsC2.marcus.size + askedQuestionsC2.elena.size, 6) / 6; // 5 pts
     const aiDiligence = c2AiSummaryReviewed ? 1 : 0; // 3 pts
     const verdictDiligence = Math.min(verdict002VerifiedIds.size, 5) / 5; // 7 pts
 
-    const accountability = Math.round(
+    const accountability = Math.max(0, Math.min(weights.accountability, Math.round(
         intakeDiligence * 5 +
         labDiligence * 5 +
         witnessDiligence * 5 +
         aiDiligence * 3 +
         verdictDiligence * 7
-    );
+    )));
 
     const totalIntegrityMistakes =
         case002Telemetry.labMistakes +
         case002Telemetry.witnessMistakes +
         case002Telemetry.verdictMistakes;
-    const integrity = Math.max(0, Math.min(35, 35 - totalIntegrityMistakes * 2));
+    const integrityDeduction = Math.min(weights.integrity, totalIntegrityMistakes * 2);
+    const integrity = Math.max(0, weights.integrity - integrityDeduction);
 
     const totalResponsibilityMistakes =
         c2AiAuditMistakes +
         case002Telemetry.verdictMistakes +
         case002Telemetry.reasonAttempts;
-    const rationalePoints = Math.min(10, Array.from(verdict002EvidencePoints.values()).reduce((sum, points) => sum + points, 0));
-    const responsibility = Math.max(0, Math.min(40, 30 - totalResponsibilityMistakes * 2 + rationalePoints));
+    const rationalePoints = Math.min(10, Array.from(verdict002EvidencePoints.values()).reduce((sum, points) => sum + (Number.isFinite(points) ? points : 0), 0));
+    const baseResponsibility = (weights.responsibility - 10) + rationalePoints;
+    const responsibilityDeduction = Math.min(baseResponsibility, totalResponsibilityMistakes * 2);
+    const responsibility = Math.max(0, Math.min(weights.responsibility, baseResponsibility - responsibilityDeduction));
 
-    const total = accountability + integrity + responsibility;
+    const total = Math.max(0, Math.min(100, accountability + integrity + responsibility));
+    const pointsAwarded = accountability + weights.integrity + baseResponsibility;
+    const deductions = integrityDeduction + responsibilityDeduction;
+    const explanation =
+        total === 100
+            ? "Full 100/100 AIR score: You verified all primary records, refused to treat AI confidence or visual realism as proof, and kept video origin unverified."
+            : `Awarded ${pointsAwarded} points across evidence gathering, uncertainty handling, and rationale quality, with ${deductions} point${deductions === 1 ? "" : "s"} deducted for revision errors.`;
 
     return {
-        total,
-        accountability,
-        integrity,
-        responsibility,
+        total: Number.isFinite(total) ? total : 0,
+        accountability: Number.isFinite(accountability) ? accountability : 0,
+        integrity: Number.isFinite(integrity) ? integrity : 0,
+        responsibility: Number.isFinite(responsibility) ? responsibility : 0,
+        pointsAwarded: Number.isFinite(pointsAwarded) ? pointsAwarded : 0,
+        deductions: Number.isFinite(deductions) ? deductions : 0,
+        integrityDeduction,
+        responsibilityDeduction,
+        explanation,
         rationalePoints,
         totalIntegrityMistakes,
         totalResponsibilityMistakes
@@ -4625,9 +4657,9 @@ function renderCase002CompletionScreen() {
     const scores = computeCase002AirScores();
 
     if (c2AirTotalScoreEl) c2AirTotalScoreEl.textContent = scores.total;
-    if (c2ScoreAccountabilityEl) c2ScoreAccountabilityEl.textContent = `${scores.accountability} / 25`;
-    if (c2ScoreIntegrityEl) c2ScoreIntegrityEl.textContent = `${scores.integrity} / 35`;
-    if (c2ScoreResponsibilityEl) c2ScoreResponsibilityEl.textContent = `${scores.responsibility} / 40`;
+    if (c2ScoreAccountabilityEl) c2ScoreAccountabilityEl.textContent = `${scores.accountability} / ${AIR_WEIGHT_CONFIG.case002.accountability}`;
+    if (c2ScoreIntegrityEl) c2ScoreIntegrityEl.textContent = `${scores.integrity} / ${AIR_WEIGHT_CONFIG.case002.integrity}`;
+    if (c2ScoreResponsibilityEl) c2ScoreResponsibilityEl.textContent = `${scores.responsibility} / ${AIR_WEIGHT_CONFIG.case002.responsibility}`;
 
     const trophyWrap = document.getElementById("c2TrophyWrap");
     const trophySvg = document.getElementById("c2TrophySvg");
@@ -5601,14 +5633,14 @@ function initCase003Lab() {
         if (c3VerifyConnectionsBtn) {
             c3VerifyConnectionsBtn.addEventListener("click", () => {
                 let allOk = true;
-                const verifiedSet = new Set();
+                const verifiedSet = new Set(connectedChanges003);
 
                 case003ChangeConnections.forEach(item => {
                     const recSel = document.getElementById(`c3-rec-${item.id}`);
                     const stSel = document.getElementById(`c3-st-${item.id}`);
                     const badge = document.getElementById(`c3-cbadge-${item.id}`);
                     const card = document.getElementById(`c3-conn-card-${item.id}`);
-                    if (!recSel || !stSel) return;
+                    if (!recSel || !stSel || !card || card.hidden || connectedChanges003.has(item.id)) return;
 
                     if (recSel.value === item.correctRecord && stSel.value === item.correctStatus) {
                         verifiedSet.add(item.id);
@@ -5648,13 +5680,13 @@ function initCase003Lab() {
         if (c3VerifySeparationBtn) {
             c3VerifySeparationBtn.addEventListener("click", () => {
                 let allOk = true;
-                const verifiedSet = new Set();
+                const verifiedSet = new Set(verifiedSeparation003);
 
                 case003SeparationItems.forEach(item => {
                     const sel = document.getElementById(`c3-sep-sel-${item.id}`);
                     const badge = document.getElementById(`c3-sbadge-${item.id}`);
                     const card = document.getElementById(`c3-sep-card-${item.id}`);
-                    if (!sel) return;
+                    if (!sel || !card || card.hidden || verifiedSeparation003.has(item.id)) return;
 
                     if (sel.value === item.correctValue) {
                         verifiedSet.add(item.id);
@@ -6429,41 +6461,55 @@ function updateCase003VerdictProgress() {
 }
 
 function computeCase003AirScores() {
-    // Weights: Accountability 25, Integrity 35, Responsibility 40 (Total = 100)
+    const weights = AIR_WEIGHT_CONFIG.case003;
     const intakeDiligence = Math.min(collectedEvidence003.size, 5) / 5; // 5 pts
     const recordsDiligence = Math.min(openedRecords003.size, 3) / 3; // 4 pts
     const witnessDiligence = Math.min(askedQuestionsC3.sen.size + askedQuestionsC3.nadia.size, 6) / 6; // 6 pts
     const aiDiligence = c3AiSummaryReviewed ? 1 : 0; // 3 pts
     const verdictDiligence = Math.min(verdict003VerifiedIds.size, 4) / 4; // 7 pts
 
-    const accountability = Math.round(
+    const accountability = Math.max(0, Math.min(weights.accountability, Math.round(
         intakeDiligence * 5 +
         recordsDiligence * 4 +
         witnessDiligence * 6 +
         aiDiligence * 3 +
         verdictDiligence * 7
-    );
+    )));
 
     const totalIntegrityMistakes =
         case003Telemetry.labMistakes +
         case003Telemetry.witnessMistakes +
         case003Telemetry.verdictMistakes;
-    const integrity = Math.max(0, Math.min(35, 35 - totalIntegrityMistakes * 2));
+    const integrityDeduction = Math.min(weights.integrity, totalIntegrityMistakes * 2);
+    const integrity = Math.max(0, weights.integrity - integrityDeduction);
 
     const totalResponsibilityMistakes =
         case003Telemetry.aiAuditMistakes +
         case003Telemetry.verdictMistakes +
         case003Telemetry.reasonAttempts;
-    const rationalePoints = Math.min(10, Array.from(verdict003EvidencePoints.values()).reduce((sum, points) => sum + points, 0));
-    const responsibility = Math.max(0, Math.min(40, 30 - totalResponsibilityMistakes * 2 + rationalePoints));
+    const rationalePoints = Math.min(10, Array.from(verdict003EvidencePoints.values()).reduce((sum, points) => sum + (Number.isFinite(points) ? points : 0), 0));
+    const baseResponsibility = (weights.responsibility - 10) + rationalePoints;
+    const responsibilityDeduction = Math.min(baseResponsibility, totalResponsibilityMistakes * 2);
+    const responsibility = Math.max(0, Math.min(weights.responsibility, baseResponsibility - responsibilityDeduction));
 
-    const total = accountability + integrity + responsibility;
+    const total = Math.max(0, Math.min(100, accountability + integrity + responsibility));
+    const pointsAwarded = accountability + weights.integrity + baseResponsibility;
+    const deductions = integrityDeduction + responsibilityDeduction;
+    const explanation =
+        total === 100
+            ? "Full 100/100 AIR score: You verified the official archive and revision slip, separated documented edits from unproven intent, and avoided overclaiming."
+            : `Awarded ${pointsAwarded} points across record verification, boundary separation, and rationale quality, with ${deductions} point${deductions === 1 ? "" : "s"} deducted for revision errors.`;
 
     return {
-        total,
-        accountability,
-        integrity,
-        responsibility,
+        total: Number.isFinite(total) ? total : 0,
+        accountability: Number.isFinite(accountability) ? accountability : 0,
+        integrity: Number.isFinite(integrity) ? integrity : 0,
+        responsibility: Number.isFinite(responsibility) ? responsibility : 0,
+        pointsAwarded: Number.isFinite(pointsAwarded) ? pointsAwarded : 0,
+        deductions: Number.isFinite(deductions) ? deductions : 0,
+        integrityDeduction,
+        responsibilityDeduction,
+        explanation,
         rationalePoints,
         totalIntegrityMistakes,
         totalResponsibilityMistakes
@@ -6500,9 +6546,9 @@ function renderCase003CompletionScreen() {
     const scores = computeCase003AirScores();
 
     if (c3AirTotalScoreEl) c3AirTotalScoreEl.textContent = scores.total;
-    if (c3ScoreAccountabilityEl) c3ScoreAccountabilityEl.textContent = `${scores.accountability} / 25`;
-    if (c3ScoreIntegrityEl) c3ScoreIntegrityEl.textContent = `${scores.integrity} / 35`;
-    if (c3ScoreResponsibilityEl) c3ScoreResponsibilityEl.textContent = `${scores.responsibility} / 40`;
+    if (c3ScoreAccountabilityEl) c3ScoreAccountabilityEl.textContent = `${scores.accountability} / ${AIR_WEIGHT_CONFIG.case003.accountability}`;
+    if (c3ScoreIntegrityEl) c3ScoreIntegrityEl.textContent = `${scores.integrity} / ${AIR_WEIGHT_CONFIG.case003.integrity}`;
+    if (c3ScoreResponsibilityEl) c3ScoreResponsibilityEl.textContent = `${scores.responsibility} / ${AIR_WEIGHT_CONFIG.case003.responsibility}`;
 
     const trophyWrap = document.getElementById("c3TrophyWrap");
     const trophySvg = document.getElementById("c3TrophySvg");
@@ -8334,6 +8380,13 @@ const submitFinalVerdictAnswerBtn = document.getElementById("submitFinalVerdictA
 const finalVerdictAnswerFeedbackEl = document.getElementById("finalVerdictAnswerFeedback");
 const finalVerdictLeaderboardSection = document.getElementById("case001LeaderboardSection");
 const scoreWrittenVerdictEl = document.getElementById("scoreWrittenVerdict");
+const verdictFinalRulingEl = document.getElementById("verdictFinalRuling");
+const vCheckNewsEl = document.getElementById("vCheckNews");
+const vCheckLabEl = document.getElementById("vCheckLab");
+const vCheckWitnessEl = document.getElementById("vCheckWitness");
+const vCheckAiEl = document.getElementById("vCheckAi");
+const verdictFooterStatusEl = document.getElementById("verdictFooterStatus");
+const case001FinalRulingOriginal = verdictFinalRulingEl ? verdictFinalRulingEl.textContent.trim() : "";
 let finalVerdictAnswerPoints = 0;
 let finalVerdictSubmitted = false;
 
@@ -8357,55 +8410,96 @@ function renderVerdictRoom() {
     const scores = computeVerdictScores(finalVerdictSubmitted ? finalVerdictAnswerPoints : 0);
     const t = investigationTelemetry;
 
-    if (verdictTotalScoreEl) verdictTotalScoreEl.textContent = scores.total;
-    if (verdictRankBadgeEl) verdictRankBadgeEl.textContent = scores.rank;
+    const checks = {
+        news: t.newsExhibitsCollected >= 3,
+        lab: t.labCluesReviewed >= 3 && t.labArtifactsVerified >= 4 && t.labLinksEstablished >= 3,
+        witness: t.witnessCluesReviewed >= 3 && t.witnessesEvaluated >= 2 && t.witnessLinksEstablished >= 3,
+        ai: t.aiPromptsQueried >= 3 && t.aiAuditsCompleted >= 3 && t.aiLinksReconciled >= 3
+    };
+    const setCheck = (element, done, label) => {
+        if (!element) return;
+        element.textContent = (done ? "✓ " : "○ ") + label;
+        element.classList.toggle("done", done);
+    };
+    setCheck(vCheckNewsEl, checks.news, `Stop 02: Newsroom (${Math.min(t.newsExhibitsCollected, 3)}/3 exhibits)`);
+    setCheck(vCheckLabEl, checks.lab, `Stop 03: Evidence Lab (${Math.min(t.labArtifactsVerified, 4)}/4 artifacts, ${Math.min(t.labLinksEstablished, 3)}/3 links)`);
+    setCheck(vCheckWitnessEl, checks.witness, `Stop 04: Witness Room (${Math.min(t.witnessesEvaluated, 2)}/2 evaluations, ${Math.min(t.witnessLinksEstablished, 3)}/3 links)`);
+    setCheck(vCheckAiEl, checks.ai, `Stop 05: AI Analysis (${Math.min(t.aiAuditsCompleted, 3)}/3 audits, ${Math.min(t.aiLinksReconciled, 3)}/3 reconciliations)`);
+    const outstanding = Object.keys(checks).filter(key => !checks[key]);
+    if (verdictFooterStatusEl) {
+        verdictFooterStatusEl.textContent = finalVerdictSubmitted
+            ? "Case 001 investigation closed. Review your pillar breakdown above."
+            : outstanding.length
+                ? `Outstanding required assessments: ${outstanding.join(", ")}. Submit your written ruling to reveal the AIR evaluation.`
+                : "All required assessments are recorded. Submit your written ruling to reveal the AIR evaluation.";
+    }
 
-    const trophyWrap = document.getElementById("verdictTrophyWrap");
-    const trophySvg = document.getElementById("verdictTrophySvg");
-    if (trophyWrap && trophySvg) {
-        let accent = "#facc15";
-        let border = "rgba(250, 204, 21, 0.45)";
-        if (scores.total < 70) {
-            accent = "#d97706";
-            border = "rgba(217, 119, 6, 0.45)";
-        } else if (scores.total < 85) {
-            accent = "#cbd5e1";
-            border = "rgba(203, 213, 225, 0.45)";
+    if (!finalVerdictSubmitted) {
+        if (verdictTotalScoreEl) verdictTotalScoreEl.textContent = "—";
+        if (verdictRankBadgeEl) verdictRankBadgeEl.textContent = "RULING PENDING";
+        if (verdictAccuracySummaryEl) verdictAccuracySummaryEl.textContent = "Submit your final ruling to reveal the AIR evaluation.";
+        if (scoreAccountabilityEl) scoreAccountabilityEl.textContent = `— / ${AIR_WEIGHT_CONFIG.case001.accountability}`;
+        if (scoreIntegrityEl) scoreIntegrityEl.textContent = `— / ${AIR_WEIGHT_CONFIG.case001.integrity}`;
+        if (scoreResponsibilityEl) scoreResponsibilityEl.textContent = `— / ${AIR_WEIGHT_CONFIG.case001.responsibility}`;
+        if (scoreWrittenVerdictEl) scoreWrittenVerdictEl.textContent = `— / ${AIR_WEIGHT_CONFIG.case001.writtenVerdict}`;
+        if (noteAccountabilityEl) noteAccountabilityEl.textContent = "Pending final ruling.";
+        if (noteIntegrityEl) noteIntegrityEl.textContent = "Pending final ruling.";
+        if (noteResponsibilityEl) noteResponsibilityEl.textContent = "Pending final ruling.";
+        if (verdictFinalRulingEl) verdictFinalRulingEl.textContent = "Submit your conclusion to reveal the verified case ruling.";
+        const trophyWrapPending = document.getElementById("verdictTrophyWrap");
+        if (trophyWrapPending) trophyWrapPending.style.borderColor = "rgba(148, 163, 184, 0.35)";
+    } else {
+        if (verdictTotalScoreEl) verdictTotalScoreEl.textContent = scores.total;
+        if (verdictRankBadgeEl) verdictRankBadgeEl.textContent = scores.rank;
+        if (verdictFinalRulingEl && case001FinalRulingOriginal) verdictFinalRulingEl.textContent = case001FinalRulingOriginal;
+
+        const trophyWrap = document.getElementById("verdictTrophyWrap");
+        const trophySvg = document.getElementById("verdictTrophySvg");
+        if (trophyWrap && trophySvg) {
+            let accent = "#facc15";
+            let border = "rgba(250, 204, 21, 0.45)";
+            if (scores.total < 70) {
+                accent = "#d97706";
+                border = "rgba(217, 119, 6, 0.45)";
+            } else if (scores.total < 85) {
+                accent = "#cbd5e1";
+                border = "rgba(203, 213, 225, 0.45)";
+            }
+            trophyWrap.style.borderColor = border;
+            trophySvg.querySelectorAll("[stroke]").forEach(el => el.setAttribute("stroke", accent));
+            trophySvg.querySelectorAll("polygon").forEach(el => el.setAttribute("fill", accent));
         }
-        trophyWrap.style.borderColor = border;
-        trophySvg.querySelectorAll("[stroke]").forEach(el => el.setAttribute("stroke", accent));
-        trophySvg.querySelectorAll("polygon").forEach(el => el.setAttribute("fill", accent));
-    }
 
-    if (verdictAccuracySummaryEl) {
-        verdictAccuracySummaryEl.textContent =
-            scores.totalMistakes === 0
-                ? "100% precision across all evidence audits, witness evaluations, and claim reconciliations."
-                : `${scores.totalMistakes} unsupported classification or pairing attempt${scores.totalMistakes > 1 ? "s" : ""} recorded across Stops 03–05.`;
-    }
+        if (verdictAccuracySummaryEl) {
+            verdictAccuracySummaryEl.textContent =
+                scores.totalMistakes === 0
+                    ? "100% precision across all evidence audits, witness evaluations, and claim reconciliations."
+                    : `${scores.totalMistakes} unsupported classification or pairing attempt${scores.totalMistakes > 1 ? "s" : ""} recorded across Stops 03–05.`;
+        }
 
-    if (scoreAccountabilityEl) scoreAccountabilityEl.textContent = `${scores.accountability} / 35`;
-    if (scoreIntegrityEl) scoreIntegrityEl.textContent = `${scores.integrity} / 35`;
-    if (scoreResponsibilityEl) scoreResponsibilityEl.textContent = `${scores.responsibility} / 20`;
-    if (scoreWrittenVerdictEl) scoreWrittenVerdictEl.textContent = `${scores.writtenVerdictPoints} / 10`;
+        if (scoreAccountabilityEl) scoreAccountabilityEl.textContent = `${scores.accountability} / ${AIR_WEIGHT_CONFIG.case001.accountability}`;
+        if (scoreIntegrityEl) scoreIntegrityEl.textContent = `${scores.integrity} / ${AIR_WEIGHT_CONFIG.case001.integrity}`;
+        if (scoreResponsibilityEl) scoreResponsibilityEl.textContent = `${scores.responsibility} / ${AIR_WEIGHT_CONFIG.case001.responsibility}`;
+        if (scoreWrittenVerdictEl) scoreWrittenVerdictEl.textContent = `${scores.writtenVerdictPoints} / ${AIR_WEIGHT_CONFIG.case001.writtenVerdict}`;
 
-    if (noteAccountabilityEl) {
-        noteAccountabilityEl.textContent =
-            `Collected ${t.newsExhibitsCollected}/3 newsroom exhibits, reviewed ${t.labCluesReviewed + t.witnessCluesReviewed}/6 case briefs, asked ${t.witnessQuestionsAsked}/6 witness questions, and queried ${t.aiPromptsQueried}/3 AI prompts.`;
-    }
+        if (noteAccountabilityEl) {
+            noteAccountabilityEl.textContent =
+                `Collected ${t.newsExhibitsCollected}/3 newsroom exhibits, reviewed ${t.labCluesReviewed + t.witnessCluesReviewed}/6 case briefs, asked ${t.witnessQuestionsAsked}/6 witness questions, and queried ${t.aiPromptsQueried}/3 AI prompts.`;
+        }
 
-    if (noteIntegrityEl) {
-        noteIntegrityEl.textContent =
-            scores.totalEvalMistakes === 0
-                ? `Verified all 4 forensic artifacts, 2 witness testimonies, and 3 AI explanations on the first attempt with zero false logs.`
-                : `Completed all 9 forensic & AI evaluations with ${scores.totalEvalMistakes} incorrect classification attempt${scores.totalEvalMistakes > 1 ? "s" : ""} penalized.`;
-    }
+        if (noteIntegrityEl) {
+            noteIntegrityEl.textContent =
+                scores.totalEvalMistakes === 0
+                    ? `Verified all 4 forensic artifacts, 2 witness testimonies, and 3 AI explanations on the first attempt with zero false logs.`
+                    : `Completed all 9 forensic & AI evaluations with ${scores.totalEvalMistakes} incorrect classification attempt${scores.totalEvalMistakes > 1 ? "s" : ""} penalized.`;
+        }
 
-    if (noteResponsibilityEl) {
-        noteResponsibilityEl.textContent =
-            scores.totalLinkMistakes === 0
-                ? `Established all 9 evidence correlations across the Lab, Witness Room, and AI Centre without jumping to unsupported conclusions.`
-                : `Established all 9 corroborating links with ${scores.totalLinkMistakes} mismatched pairing attempt${scores.totalLinkMistakes > 1 ? "s" : ""} penalized.`;
+        if (noteResponsibilityEl) {
+            noteResponsibilityEl.textContent =
+                scores.totalLinkMistakes === 0
+                    ? `Established all 9 evidence correlations across the Lab, Witness Room, and AI Centre without jumping to unsupported conclusions.`
+                    : `Established all 9 corroborating links with ${scores.totalLinkMistakes} mismatched pairing attempt${scores.totalLinkMistakes > 1 ? "s" : ""} penalized.`;
+        }
     }
 
     if (verdictActionLogEl) {
@@ -8428,8 +8522,12 @@ function renderVerdictRoom() {
     }
 }
 
+let case001LeaderboardRecorded = false;
+let case001Completed = false;
+
 if (submitFinalVerdictAnswerBtn) {
     submitFinalVerdictAnswerBtn.addEventListener("click", () => {
+        if (finalVerdictSubmitted) return;
         const answer = finalVerdictAnswerEl ? finalVerdictAnswerEl.value.trim() : "";
         if (!answer) {
             if (finalVerdictAnswerFeedbackEl) {
@@ -8442,14 +8540,17 @@ if (submitFinalVerdictAnswerBtn) {
 
         finalVerdictAnswerPoints = scoreCase001WrittenVerdict(answer);
         finalVerdictSubmitted = true;
+        case001Completed = true;
         if (finalVerdictAnswerFeedbackEl) {
             finalVerdictAnswerFeedbackEl.textContent =
                 `Verdict accepted. Your evidence-based wording earned ${finalVerdictAnswerPoints} / 10 points; no exact phrase was required.`;
             finalVerdictAnswerFeedbackEl.className = "status true-feedback";
         }
         renderVerdictRoom();
-        const finalScore = computeVerdictScores(finalVerdictAnswerPoints).total;
-        recordLeaderboardResult("case001", finalScore, "case001LeaderboardList", "case001LeaderboardStatus");
+        if (!case001LeaderboardRecorded) {
+            const finalScore = computeVerdictScores(finalVerdictAnswerPoints).total;
+            case001LeaderboardRecorded = recordLeaderboardResult("case001", finalScore, "case001LeaderboardList", "case001LeaderboardStatus");
+        }
     });
 }
 
@@ -8457,6 +8558,8 @@ function resetAllCase001State() {
     resetInvestigationTelemetry();
     finalVerdictAnswerPoints = 0;
     finalVerdictSubmitted = false;
+    case001LeaderboardRecorded = false;
+    case001Completed = false;
     if (finalVerdictAnswerEl) finalVerdictAnswerEl.value = "";
     if (finalVerdictAnswerFeedbackEl) {
         finalVerdictAnswerFeedbackEl.textContent = "Submit your conclusion to record the verdict and leaderboard score.";
@@ -8733,6 +8836,1696 @@ document.querySelectorAll("[data-admin-jump]").forEach(btn => {
     btn.addEventListener("click", () => adminJumpTo(btn.dataset.adminJump));
 });
 
+/* ---------- Unified Save/Resume & 3D Gameplay Bridge API ---------- */
+const VERITASIUM_SAVE_KEY = "veritasium-save-v2";
+const v3dIntakeAssessments = { case001: {}, case002: {}, case003: {} };
+const savedLabClaims002 = {};
+const savedLabChoices003 = { connections: {}, separation: {} };
+const verdict002Answers = {};
+const verdict003Answers = {};
+let verdict003Submitted = false;
+
+function serializeSet(set) {
+    return Array.from(set || []);
+}
+
+function restoreSet(target, arr) {
+    if (!target || !Array.isArray(arr)) return;
+    target.clear();
+    arr.forEach(v => target.add(v));
+}
+
+function getAllEvidenceProgressIds(caseId) {
+    if (caseId === "case001") {
+        const ids = [];
+        if (collectedEvidence.has("0")) ids.push("c1_ev0");
+        if (collectedEvidence.has("1")) ids.push("c1_ev1");
+        if (collectedEvidence.has("2")) ids.push("c1_ev2");
+        if (verifiedArtifacts.has("docV1")) ids.push("c1_docV1");
+        if (verifiedArtifacts.has("docV2")) ids.push("c1_docV2");
+        if (verifiedArtifacts.has("pubRecord")) ids.push("c1_pubRecord");
+        return ids;
+    }
+    if (caseId === "case002") {
+        const ids = [];
+        if (collectedEvidence002.has("0")) ids.push("c2_ex1");
+        if (collectedEvidence002.has("1")) ids.push("c2_ex2");
+        if (collectedEvidence002.has("2")) ids.push("c2_ex3");
+        if (collectedEvidence002.has("3")) ids.push("c2_ex4");
+        if (collectedEvidence002.has("4")) ids.push("c2_ex5");
+        return ids;
+    }
+    if (caseId === "case003") {
+        const ids = [];
+        if (collectedEvidence003.has("0")) ids.push("c3_ex1");
+        if (collectedEvidence003.has("1")) ids.push("c3_ex2");
+        if (collectedEvidence003.has("2")) ids.push("c3_ex3");
+        if (collectedEvidence003.has("3")) ids.push("c3_ex4");
+        if (collectedEvidence003.has("4")) ids.push("c3_ex5");
+        return ids;
+    }
+    return [];
+}
+
+function saveUnifiedProgress() {
+    try {
+        const worldState = window.Veritasium3D && window.Veritasium3D.getState ? window.Veritasium3D.getState() : null;
+        const payload = {
+            version: 2,
+            investigatorName: investigatorName || localStorage.getItem(INVESTIGATOR_NAME_STORAGE_KEY) || "",
+            activeCaseId: worldState && worldState.caseId ? worldState.caseId : "case001",
+            activeRoom: worldState && worldState.mode ? worldState.mode : "hub",
+            playerPos: worldState ? { x: worldState.position.x, z: worldState.position.z, yaw: worldState.yaw } : null,
+            v3dIntakeAssessments,
+            case001: {
+                collectedEvidence: serializeSet(collectedEvidence),
+                reviewedClues: serializeSet(reviewedClues),
+                verifiedArtifacts: serializeSet(verifiedArtifacts),
+                savedAssessments,
+                establishedLinks: serializeSet(establishedLinks),
+                wReviewedClues: serializeSet(wReviewedClues),
+                askedQuestions: { devon: serializeSet(askedQuestions.devon), mira: serializeSet(askedQuestions.mira) },
+                evaluatedWitnesses: serializeSet(evaluatedWitnesses),
+                savedWitnessEvals,
+                establishedWLinks: serializeSet(establishedWLinks),
+                queriedAiIds: serializeSet(queriedAiIds),
+                auditedAiIds: serializeSet(auditedAiIds),
+                savedAiAudits,
+                reconciledAiLinks: serializeSet(reconciledAiLinks),
+                finalVerdictAnswer: finalVerdictAnswerEl ? finalVerdictAnswerEl.value : (verdict001SavedText || ""),
+                finalVerdictAnswerPoints,
+                finalVerdictSubmitted,
+                case001LeaderboardRecorded,
+                case001Completed,
+                telemetry: {
+                    newsExhibitsCollected: investigationTelemetry.newsExhibitsCollected,
+                    labCluesReviewed: investigationTelemetry.labCluesReviewed,
+                    witnessCluesReviewed: investigationTelemetry.witnessCluesReviewed,
+                    witnessQuestionsAsked: investigationTelemetry.witnessQuestionsAsked,
+                    aiPromptsQueried: investigationTelemetry.aiPromptsQueried,
+                    labArtifactsVerified: investigationTelemetry.labArtifactsVerified,
+                    labArtifactMistakes: investigationTelemetry.labArtifactMistakes,
+                    witnessesEvaluated: investigationTelemetry.witnessesEvaluated,
+                    witnessEvalMistakes: investigationTelemetry.witnessEvalMistakes,
+                    aiAuditsCompleted: investigationTelemetry.aiAuditsCompleted,
+                    aiAuditMistakes: investigationTelemetry.aiAuditMistakes,
+                    labLinksEstablished: investigationTelemetry.labLinksEstablished,
+                    labLinkMistakes: investigationTelemetry.labLinkMistakes,
+                    witnessLinksEstablished: investigationTelemetry.witnessLinksEstablished,
+                    witnessLinkMistakes: investigationTelemetry.witnessLinkMistakes,
+                    aiLinksReconciled: investigationTelemetry.aiLinksReconciled,
+                    aiLinkMistakes: investigationTelemetry.aiLinkMistakes,
+                    actionLog: investigationTelemetry.actionLog.slice(-60)
+                }
+            },
+            case002: {
+                collectedEvidence002: serializeSet(collectedEvidence002),
+                inspectedExhibits002: serializeSet(inspectedExhibits002),
+                evaluatedClaims002: serializeSet(evaluatedClaims002),
+                savedLabClaims002,
+                askedQuestionsC2: { marcus: serializeSet(askedQuestionsC2.marcus), elena: serializeSet(askedQuestionsC2.elena) },
+                discoveredFactsC2: serializeSet(discoveredFactsC2),
+                evaluatedWitnessesC2: serializeSet(evaluatedWitnessesC2),
+                savedWitnessEvalsC2: savedWitnessEvalsC2,
+                c2AiSummaryReviewed,
+                auditedC2AiIds: serializeSet(auditedC2AiIds),
+                savedC2AiAudits,
+                c2AiAuditMistakes,
+                verdict002VerifiedIds: serializeSet(verdict002VerifiedIds),
+                verdict002Submitted,
+                verdict002Answers,
+                verdict002EvidencePoints: Array.from(verdict002EvidencePoints.entries()),
+                telemetry: { ...case002Telemetry }
+            },
+            case003: {
+                collectedEvidence003: serializeSet(collectedEvidence003),
+                openedRecords003: serializeSet(openedRecords003),
+                connectedChanges003: serializeSet(connectedChanges003),
+                verifiedSeparation003: serializeSet(verifiedSeparation003),
+                savedLabChoices003,
+                askedQuestionsC3: { sen: serializeSet(askedQuestionsC3.sen), nadia: serializeSet(askedQuestionsC3.nadia) },
+                discoveredFactsC3: serializeSet(discoveredFactsC3),
+                evaluatedWitnessesC3: serializeSet(evaluatedWitnessesC3),
+                savedWitnessEvalsC3: savedWitnessEvalsC3,
+                c3AiSummaryReviewed,
+                auditedC3AiIds: serializeSet(auditedC3AiIds),
+                savedC3AiAudits,
+                verdict003VerifiedIds: serializeSet(verdict003VerifiedIds),
+                verdict003Submitted,
+                verdict003Answers,
+                verdict003EvidencePoints: Array.from(verdict003EvidencePoints.entries()),
+                telemetry: { ...case003Telemetry }
+            },
+            savedAt: new Date().toISOString()
+        };
+        localStorage.setItem(VERITASIUM_SAVE_KEY, JSON.stringify(payload));
+        return true;
+    } catch (err) {
+        console.warn("[Veritasium] Failed to save unified progress:", err);
+        return false;
+    }
+}
+
+let verdict001SavedText = "";
+const savedWitnessEvalsC2 = {};
+const savedWitnessEvalsC3 = {};
+
+function loadUnifiedProgress() {
+    try {
+        const raw = localStorage.getItem(VERITASIUM_SAVE_KEY);
+        if (!raw) return null;
+        const data = JSON.parse(raw);
+        if (!data || data.version !== 2) return null;
+
+        if (data.v3dIntakeAssessments) {
+            ["case001", "case002", "case003"].forEach(k => {
+                v3dIntakeAssessments[k] = Object.assign({}, data.v3dIntakeAssessments[k] || {});
+            });
+        }
+
+        if (data.case001) {
+            const c1 = data.case001;
+            restoreSet(collectedEvidence, c1.collectedEvidence);
+            restoreSet(reviewedClues, c1.reviewedClues);
+            restoreSet(verifiedArtifacts, c1.verifiedArtifacts);
+            Object.assign(savedAssessments, c1.savedAssessments || {});
+            restoreSet(establishedLinks, c1.establishedLinks);
+            restoreSet(wReviewedClues, c1.wReviewedClues);
+            if (c1.askedQuestions) {
+                restoreSet(askedQuestions.devon, c1.askedQuestions.devon);
+                restoreSet(askedQuestions.mira, c1.askedQuestions.mira);
+            }
+            restoreSet(evaluatedWitnesses, c1.evaluatedWitnesses);
+            Object.assign(savedWitnessEvals, c1.savedWitnessEvals || {});
+            restoreSet(establishedWLinks, c1.establishedWLinks);
+            restoreSet(queriedAiIds, c1.queriedAiIds);
+            restoreSet(auditedAiIds, c1.auditedAiIds);
+            Object.assign(savedAiAudits, c1.savedAiAudits || {});
+            restoreSet(reconciledAiLinks, c1.reconciledAiLinks);
+            verdict001SavedText = c1.finalVerdictAnswer || "";
+            if (finalVerdictAnswerEl) finalVerdictAnswerEl.value = verdict001SavedText;
+            finalVerdictAnswerPoints = Number(c1.finalVerdictAnswerPoints || 0);
+            finalVerdictSubmitted = !!c1.finalVerdictSubmitted;
+            case001LeaderboardRecorded = !!c1.case001LeaderboardRecorded;
+            case001Completed = !!c1.case001Completed;
+            if (c1.telemetry) Object.assign(investigationTelemetry, c1.telemetry);
+        }
+
+        if (data.case002) {
+            const c2 = data.case002;
+            restoreSet(collectedEvidence002, c2.collectedEvidence002);
+            restoreSet(inspectedExhibits002, c2.inspectedExhibits002);
+            restoreSet(evaluatedClaims002, c2.evaluatedClaims002);
+            Object.assign(savedLabClaims002, c2.savedLabClaims002 || {});
+            if (c2.askedQuestionsC2) {
+                restoreSet(askedQuestionsC2.marcus, c2.askedQuestionsC2.marcus);
+                restoreSet(askedQuestionsC2.elena, c2.askedQuestionsC2.elena);
+            }
+            restoreSet(discoveredFactsC2, c2.discoveredFactsC2);
+            restoreSet(evaluatedWitnessesC2, c2.evaluatedWitnessesC2);
+            Object.assign(savedWitnessEvalsC2, c2.savedWitnessEvalsC2 || {});
+            c2AiSummaryReviewed = !!c2.c2AiSummaryReviewed;
+            restoreSet(auditedC2AiIds, c2.auditedC2AiIds);
+            Object.assign(savedC2AiAudits, c2.savedC2AiAudits || {});
+            c2AiAuditMistakes = Number(c2.c2AiAuditMistakes || 0);
+            restoreSet(verdict002VerifiedIds, c2.verdict002VerifiedIds);
+            verdict002Submitted = !!c2.verdict002Submitted;
+            Object.assign(verdict002Answers, c2.verdict002Answers || {});
+            verdict002EvidencePoints.clear();
+            (c2.verdict002EvidencePoints || []).forEach(([k, v]) => verdict002EvidencePoints.set(k, v));
+            if (c2.telemetry) Object.assign(case002Telemetry, c2.telemetry);
+            if (case002Telemetry.completed) markCase002CompleteOnSelectionScreen();
+        }
+
+        if (data.case003) {
+            const c3 = data.case003;
+            restoreSet(collectedEvidence003, c3.collectedEvidence003);
+            restoreSet(openedRecords003, c3.openedRecords003);
+            restoreSet(connectedChanges003, c3.connectedChanges003);
+            restoreSet(verifiedSeparation003, c3.verifiedSeparation003);
+            if (c3.savedLabChoices003) {
+                Object.assign(savedLabChoices003.connections, c3.savedLabChoices003.connections || {});
+                Object.assign(savedLabChoices003.separation, c3.savedLabChoices003.separation || {});
+            }
+            if (c3.askedQuestionsC3) {
+                restoreSet(askedQuestionsC3.sen, c3.askedQuestionsC3.sen);
+                restoreSet(askedQuestionsC3.nadia, c3.askedQuestionsC3.nadia);
+            }
+            restoreSet(discoveredFactsC3, c3.discoveredFactsC3);
+            restoreSet(evaluatedWitnessesC3, c3.evaluatedWitnessesC3);
+            Object.assign(savedWitnessEvalsC3, c3.savedWitnessEvalsC3 || {});
+            c3AiSummaryReviewed = !!c3.c3AiSummaryReviewed;
+            restoreSet(auditedC3AiIds, c3.auditedC3AiIds);
+            Object.assign(savedC3AiAudits, c3.savedC3AiAudits || {});
+            restoreSet(verdict003VerifiedIds, c3.verdict003VerifiedIds);
+            verdict003Submitted = !!c3.verdict003Submitted;
+            Object.assign(verdict003Answers, c3.verdict003Answers || {});
+            verdict003EvidencePoints.clear();
+            (c3.verdict003EvidencePoints || []).forEach(([k, v]) => verdict003EvidencePoints.set(k, v));
+            if (c3.telemetry) Object.assign(case003Telemetry, c3.telemetry);
+            if (case003Telemetry.completed) markCase003CompleteOnSelectionScreen();
+        }
+
+        return data;
+    } catch (err) {
+        console.warn("[Veritasium] Could not load saved progress:", err);
+        return null;
+    }
+}
+
+const STANDARD_CLASSIFICATIONS = [
+    { value: "supported", label: "Supported" },
+    { value: "contradicted", label: "Contradicted" },
+    { value: "unverified", label: "Unverified" },
+    { value: "misleading", label: "Misleading" }
+];
+
+function isNewsroomComplete(caseId) {
+    if (isAdminBypass) return true;
+    if (caseId === "case001") {
+        return ["c1_ev0", "c1_ev1", "c1_ev2"].every(id => !!v3dIntakeAssessments.case001[id]);
+    }
+    if (caseId === "case002") {
+        return ["c2_ex1", "c2_ex2", "c2_ex3"].every(id => !!v3dIntakeAssessments.case002[id]);
+    }
+    if (caseId === "case003") {
+        return ["c3_ex1", "c3_ex2", "c3_ex3"].every(id => !!v3dIntakeAssessments.case003[id]);
+    }
+    return false;
+}
+
+function isLabComplete(caseId) {
+    if (isAdminBypass) return true;
+    if (caseId === "case001") {
+        return verifiedArtifacts.has("screenshot") &&
+            verifiedArtifacts.has("docV1") &&
+            verifiedArtifacts.has("docV2") &&
+            verifiedArtifacts.has("pubRecord") &&
+            establishedLinks.size >= 3;
+    }
+    if (caseId === "case002") {
+        return evaluatedClaims002.size >= 4 && !!v3dIntakeAssessments.case002.c2_ex5;
+    }
+    if (caseId === "case003") {
+        return connectedChanges003.size >= 4 && verifiedSeparation003.size >= 4;
+    }
+    return false;
+}
+
+function isWitnessComplete(caseId) {
+    if (isAdminBypass) return true;
+    if (caseId === "case001") {
+        return evaluatedWitnesses.has("devon") && evaluatedWitnesses.has("mira") && establishedWLinks.size >= 3;
+    }
+    if (caseId === "case002") {
+        return evaluatedWitnessesC2.has("marcus") && evaluatedWitnessesC2.has("elena");
+    }
+    if (caseId === "case003") {
+        return evaluatedWitnessesC3.has("sen") && evaluatedWitnessesC3.has("nadia");
+    }
+    return false;
+}
+
+function isAiComplete(caseId) {
+    if (isAdminBypass) return true;
+    if (caseId === "case001") {
+        return auditedAiIds.size >= 3 && reconciledAiLinks.size >= 3;
+    }
+    if (caseId === "case002") {
+        return c2AiSummaryReviewed && auditedC2AiIds.size >= 4;
+    }
+    if (caseId === "case003") {
+        return c3AiSummaryReviewed && auditedC3AiIds.size >= 4;
+    }
+    return false;
+}
+
+function syncCase001ClueDiligence() {
+    const count = Math.min(3, collectedEvidence.size);
+    investigationTelemetry.newsExhibitsCollected = count;
+    investigationTelemetry.labCluesReviewed = Math.max(investigationTelemetry.labCluesReviewed, count);
+    investigationTelemetry.witnessCluesReviewed = Math.max(investigationTelemetry.witnessCluesReviewed, count);
+}
+
+window.VeritasiumGame = {
+    STANDARD_CLASSIFICATIONS,
+    saveAll: saveUnifiedProgress,
+    loadAll: loadUnifiedProgress,
+    getSavedProgressIds: getAllEvidenceProgressIds,
+
+    canEnterStage(caseId, stage) {
+        if (isAdminBypass) return true;
+        if (stage === "hub" || stage === "newsroom" || stage === "intake") return true;
+        if (stage === "lab") return isNewsroomComplete(caseId);
+        if (stage === "witness") return isNewsroomComplete(caseId) && isLabComplete(caseId);
+        if (stage === "ai") return isNewsroomComplete(caseId) && isLabComplete(caseId) && isWitnessComplete(caseId);
+        if (stage === "verdict") return isNewsroomComplete(caseId) && isLabComplete(caseId) && isWitnessComplete(caseId) && isAiComplete(caseId);
+        return false;
+    },
+
+    getStageLockReason(caseId, stage) {
+        if (stage === "lab") return "FORENSIC LAB LOCKED // Discover and assess all intake exhibits in the Newsroom first.";
+        if (stage === "witness") return "WITNESS ROOM LOCKED // Complete all Forensic Laboratory assessments and correlations first.";
+        if (stage === "ai") return "AI CENTRE LOCKED // Complete all witness interviews and evaluations first.";
+        if (stage === "verdict") return "VERDICT CHAMBER LOCKED // Audit all AI claims and complete prior checks first.";
+        return "STAGE LOCKED // complete the previous investigation room first.";
+    },
+
+    isItemAssessed(caseId, itemId, stage) {
+        if (caseId === "case001") {
+            if (stage === "newsroom") return !!v3dIntakeAssessments.case001[itemId];
+            if (stage === "lab") {
+                const map = { c1_docV1: "docV1", c1_docV2: "docV2", c1_pubRecord: "pubRecord" };
+                return verifiedArtifacts.has(map[itemId] || itemId);
+            }
+            if (stage === "witness") return evaluatedWitnesses.has(itemId);
+            if (stage === "ai") return auditedAiIds.has(itemId) && reconciledAiLinks.has({ motive: "ai_motive|ev_motive", timeline: "ai_timeline|ev_ledger", reach: "ai_every|ev_reach" }[itemId]);
+        }
+        if (caseId === "case002") {
+            if (stage === "newsroom") return !!v3dIntakeAssessments.case002[itemId];
+            if (stage === "lab") {
+                if (itemId === "c2_ex4") return evaluatedClaims002.size >= 4;
+                if (itemId === "c2_ex5") return !!v3dIntakeAssessments.case002.c2_ex5;
+            }
+            if (stage === "witness") return evaluatedWitnessesC2.has(itemId);
+            if (stage === "ai") return auditedC2AiIds.has(itemId);
+        }
+        if (caseId === "case003") {
+            if (stage === "newsroom") return !!v3dIntakeAssessments.case003[itemId];
+            if (stage === "lab") {
+                if (itemId === "c3_ex4") return connectedChanges003.has("c3_chg1") && connectedChanges003.has("c3_chg2") && verifiedSeparation003.has("c3_sep3");
+                if (itemId === "c3_ex5") return connectedChanges003.has("c3_chg3") && connectedChanges003.has("c3_chg4") && verifiedSeparation003.has("c3_sep2") && verifiedSeparation003.has("c3_sep4");
+            }
+            if (stage === "witness") return evaluatedWitnessesC3.has(itemId);
+            if (stage === "ai") return auditedC3AiIds.has(itemId);
+        }
+        return false;
+    },
+
+    getAiAuditedRuling(caseId, claimId) {
+        if (caseId === "case001" && auditedAiIds.has(claimId)) {
+            const p = aiPrompts.find(x => x.id === claimId);
+            return p ? p.verdictOptions.find(o => o.value === p.correctVerdict)?.text.split("—")[0].trim() : "AUDITED";
+        }
+        if (caseId === "case002" && auditedC2AiIds.has(claimId)) {
+            return (savedC2AiAudits[claimId] && savedC2AiAudits[claimId].label) || "AUDITED";
+        }
+        if (caseId === "case003" && auditedC3AiIds.has(claimId)) {
+            return (savedC3AiAudits[claimId] && savedC3AiAudits[claimId].label) || "AUDITED";
+        }
+        return null;
+    },
+
+    isVerdictSubmitted(caseId) {
+        if (caseId === "case001") return !!finalVerdictSubmitted;
+        if (caseId === "case002") return !!verdict002Submitted;
+        if (caseId === "case003") return !!verdict003Submitted;
+        return false;
+    },
+
+    isCaseCompleted(caseId) {
+        if (caseId === "case001") return !!case001Completed;
+        if (caseId === "case002") return !!case002Telemetry.completed;
+        if (caseId === "case003") return !!case003Telemetry.completed;
+        return false;
+    },
+
+    getCaseBriefing(caseId) {
+        if (caseId === "case001") {
+            return {
+                code: "CASE 001",
+                title: "The Disappearing Announcement",
+                centralClaim: "\"City officials deliberately deleted an emergency warning.\"",
+                beats: beats.map(b => b.replace(/<[^>]+>/g, ""))
+            };
+        }
+        if (caseId === "case002") {
+            return {
+                code: "CASE 002",
+                title: "The Synthetic Witness",
+                centralClaim: "\"The viral video showing 'Kiran Vance' is an authentic recording filmed at North Rail Gate 4.\"",
+                beats: beats002.map(b => b.replace(/<[^>]+>/g, ""))
+            };
+        }
+        return {
+            code: "CASE 003",
+            title: "The Altered Record",
+            centralClaim: "\"Transit officials deliberately altered Notice #MT-2026-088 to hide a public commitment.\"",
+            beats: beats003.map(b => b.replace(/<[^>]+>/g, ""))
+        };
+    },
+
+    getLockedDossier(rawId) {
+        const key = String(rawId || "").replace(/\D/g, "").padStart(3, "0");
+        return upcomingCaseDossiers[key] || null;
+    },
+
+    getEvidenceInspectionData(caseId, itemId) {
+        if (caseId === "case001") {
+            if (itemId === "c1_ev0") {
+                collectedEvidence.add("0");
+                syncCase001ClueDiligence();
+                const item = labArtifacts.screenshot;
+                const saved = v3dIntakeAssessments.case001.c1_ev0 || null;
+                return {
+                    caseId, itemId,
+                    tag: "EXHIBIT 01 // SOCIAL MEDIA CAPTURE",
+                    title: "Clue A: The Viral Post & Cropped Screenshot",
+                    evidenceHtml: `<div class="v3d-quote-card"><strong>Social Post Caption (18:14):</strong><p>"BREAKING: City officials deliberately deleted an emergency warning! Share before this disappears!"</p></div>` + item.viewerHtml,
+                    questions: [
+                        { id: "proves", label: "1. What does this cropped screenshot prove?", options: item.provesOptions, savedValue: saved ? saved.proves : "" },
+                        { id: "uncertain", label: "2. What remains uncertain from this image?", options: item.uncertainOptions, savedValue: saved ? saved.uncertain : "" },
+                        { id: "claimClass", label: "3. Classify the post's claim ('Officials deliberately deleted an emergency warning'):", options: [{ value: "", text: "-- Select classification --" }, ...STANDARD_CLASSIFICATIONS.map(c => ({ value: c.value, text: c.label }))], savedValue: saved ? saved.claimClass : "" }
+                    ],
+                    isCompleted: !!saved
+                };
+            }
+            if (itemId === "c1_ev1") {
+                collectedEvidence.add("1");
+                syncCase001ClueDiligence();
+                const saved = v3dIntakeAssessments.case001.c1_ev1 || null;
+                return {
+                    caseId, itemId,
+                    tag: "EXHIBIT 02 // ONLINE NEWS REPORT",
+                    title: "Clue B: The Online Article",
+                    evidenceHtml: `<div class="doc-sheet"><div class="doc-sheet-meta"><span>SOURCE: SECONDARY PRESS REPORT</span><span>PRIMARY LINK: NONE</span></div><p><strong>Headline:</strong> "Residents question the disappearance of an emergency announcement..."</p><p>Quotes social media reactions to the viral post without linking to any municipal publication ledger or server record.</p></div>`,
+                    questions: [
+                        { id: "claimClass", label: "Does this secondary article verify the deletion claim? Classify the claim:", options: [{ value: "", text: "-- Select classification --" }, ...STANDARD_CLASSIFICATIONS.map(c => ({ value: c.value, text: c.label }))], savedValue: saved ? saved.claimClass : "" }
+                    ],
+                    isCompleted: !!saved
+                };
+            }
+            if (itemId === "c1_ev2") {
+                collectedEvidence.add("2");
+                syncCase001ClueDiligence();
+                const saved = v3dIntakeAssessments.case001.c1_ev2 || null;
+                return {
+                    caseId, itemId,
+                    tag: "EXHIBIT 03 // ARCHIVE SOURCE CHECK",
+                    title: "Clue C: The Missing Original",
+                    evidenceHtml: `<div class="doc-sheet"><div class="doc-sheet-meta"><span>PUBLIC FRONT PAGE: ABSENT</span><span>ARCHIVE REQUEST: ROUTED TO FORENSIC LAB</span></div><p>The original emergency announcement is absent from the public front page. Official server ledger and internal document revisions have arrived in the <strong>Forensic Laboratory</strong> for verification.</p></div>`,
+                    questions: [
+                        { id: "claimClass", label: "Based solely on the missing front-page notice before checking server logs, how must deliberate deletion be classified?", options: [{ value: "", text: "-- Select classification --" }, ...STANDARD_CLASSIFICATIONS.map(c => ({ value: c.value, text: c.label }))], savedValue: saved ? saved.claimClass : "" }
+                    ],
+                    isCompleted: !!saved
+                };
+            }
+            const labMap = { c1_docV1: "docV1", c1_docV2: "docV2", c1_pubRecord: "pubRecord" };
+            const artKey = labMap[itemId];
+            if (artKey && labArtifacts[artKey]) {
+                const item = labArtifacts[artKey];
+                const saved = savedAssessments[artKey] || null;
+                return {
+                    caseId, itemId,
+                    tag: item.code,
+                    title: item.title,
+                    evidenceHtml: item.viewerHtml,
+                    questions: [
+                        { id: "proves", label: "1. What does this record prove?", options: item.provesOptions, savedValue: saved ? saved.proves : "" },
+                        { id: "uncertain", label: "2. What remains uncertain?", options: item.uncertainOptions, savedValue: saved ? saved.uncertain : "" }
+                    ],
+                    isCompleted: verifiedArtifacts.has(artKey)
+                };
+            }
+        }
+
+        if (caseId === "case002") {
+            if (itemId === "c2_ex1") {
+                collectedEvidence002.add("0");
+                inspectedExhibits002.add("ex1");
+                const saved = v3dIntakeAssessments.case002.c2_ex1 || null;
+                return {
+                    caseId, itemId,
+                    tag: case002ExhibitsDetail.ex1.code,
+                    title: case002ExhibitsDetail.ex1.title,
+                    hasVideoPlayer: true,
+                    videoCaptions: c2VideoCaptions,
+                    evidenceHtml: case002ExhibitsDetail.ex1.detailHtml,
+                    questions: [
+                        { id: "claimClass", label: "Classify the claim: 'Visual realism and blinking prove this video is an authentic bystander recording.'", options: [{ value: "", text: "-- Select classification --" }, ...STANDARD_CLASSIFICATIONS.map(c => ({ value: c.value, text: c.label }))], savedValue: saved ? saved.claimClass : "" }
+                    ],
+                    isCompleted: !!saved
+                };
+            }
+            if (itemId === "c2_ex2") {
+                collectedEvidence002.add("1");
+                inspectedExhibits002.add("ex2");
+                const saved = v3dIntakeAssessments.case002.c2_ex2 || null;
+                return {
+                    caseId, itemId,
+                    tag: case002ExhibitsDetail.ex2.code,
+                    title: case002ExhibitsDetail.ex2.title,
+                    evidenceHtml: case002ExhibitsDetail.ex2.detailHtml,
+                    questions: [
+                        { id: "claimClass", label: "Classify the claim: 'Because the account is 11 days old and EXIF tags were stripped, the video is proven AI-generated.'", options: [{ value: "", text: "-- Select classification --" }, ...STANDARD_CLASSIFICATIONS.map(c => ({ value: c.value, text: c.label }))], savedValue: saved ? saved.claimClass : "" }
+                    ],
+                    isCompleted: !!saved
+                };
+            }
+            if (itemId === "c2_ex3") {
+                collectedEvidence002.add("2");
+                inspectedExhibits002.add("ex3");
+                const saved = v3dIntakeAssessments.case002.c2_ex3 || null;
+                return {
+                    caseId, itemId,
+                    tag: case002ExhibitsDetail.ex3.code,
+                    title: case002ExhibitsDetail.ex3.title,
+                    evidenceHtml: case002ExhibitsDetail.ex3.detailHtml,
+                    questions: [
+                        { id: "claimClass", label: "Classify the assumption: 'Because the speaker mentions true public facts (Gate 4 & Substation B7), their identity and blackout claim must also be true.'", options: [{ value: "", text: "-- Select classification --" }, ...STANDARD_CLASSIFICATIONS.map(c => ({ value: c.value, text: c.label }))], savedValue: saved ? saved.claimClass : "" }
+                    ],
+                    isCompleted: !!saved
+                };
+            }
+            if (itemId === "c2_ex4") {
+                collectedEvidence002.add("3");
+                inspectedExhibits002.add("ex4");
+                const questions = [];
+                case002ClaimEvaluations.forEach(c => {
+                    const prev = savedLabClaims002[c.id] || {};
+                    questions.push({
+                        id: c.id + "__ev",
+                        groupHeader: `${c.code}: ${c.claimText}`,
+                        label: "Match strongest corroborating evidence:",
+                        options: c.evidenceOptions,
+                        savedValue: prev.ev || ""
+                    });
+                    questions.push({
+                        id: c.id + "__st",
+                        label: "Classify factual status:",
+                        options: c.statusOptions,
+                        savedValue: prev.st || ""
+                    });
+                });
+                return {
+                    caseId, itemId,
+                    tag: case002ExhibitsDetail.ex4.code,
+                    title: case002ExhibitsDetail.ex4.title,
+                    evidenceHtml: case002ExhibitsDetail.ex4.detailHtml,
+                    questions,
+                    isCompleted: evaluatedClaims002.size >= 4
+                };
+            }
+            if (itemId === "c2_ex5") {
+                collectedEvidence002.add("4");
+                inspectedExhibits002.add("ex5");
+                const saved = v3dIntakeAssessments.case002.c2_ex5 || null;
+                return {
+                    caseId, itemId,
+                    tag: case002ExhibitsDetail.ex5.code,
+                    title: case002ExhibitsDetail.ex5.title,
+                    evidenceHtml: case002ExhibitsDetail.ex5.detailHtml,
+                    questions: [
+                        { id: "claimClass", label: "Under Bureau standards, without chain-of-custody verification, what is the status of the video's authenticity?", options: [{ value: "", text: "-- Select classification --" }, ...STANDARD_CLASSIFICATIONS.map(c => ({ value: c.value, text: c.label }))], savedValue: saved ? saved.claimClass : "" }
+                    ],
+                    isCompleted: !!saved
+                };
+            }
+        }
+
+        if (caseId === "case003") {
+            if (itemId === "c3_ex1") {
+                collectedEvidence003.add("0");
+                const saved = v3dIntakeAssessments.case003.c3_ex1 || null;
+                return {
+                    caseId, itemId,
+                    tag: "EXHIBIT 01 // NOTICE VERSION A",
+                    title: "Version A of Transit Notice #MT-2026-088 (Oct 14)",
+                    evidenceHtml: `<div class="doc-sheet"><div class="doc-sheet-meta"><span>NOTICE ID: MT-2026-088</span><span>DATE: OCTOBER 14, 2026</span><span>HEADER: STAGING DRAFT</span></div><p><strong>Paragraph 1:</strong> Central Loop rail service will suspend overnight between 01:00 AM and 04:30 AM for signal calibration.</p><p class="doc-highlight"><strong>Paragraph 2:</strong> Free replacement shuttle buses will run every 15 minutes along Central Avenue, and late-night delay penalty fares are waived.</p><p><strong>Paragraph 3:</strong> Direct rider inquiries to Central Dispatch Desk.</p></div>`,
+                    questions: [
+                        { id: "claimClass", label: "Does circulating Version A alone prove it was broadcast live to the public?", options: [{ value: "", text: "-- Select classification --" }, ...STANDARD_CLASSIFICATIONS.map(c => ({ value: c.value, text: c.label }))], savedValue: saved ? saved.claimClass : "" }
+                    ],
+                    isCompleted: !!saved
+                };
+            }
+            if (itemId === "c3_ex2") {
+                collectedEvidence003.add("1");
+                const saved = v3dIntakeAssessments.case003.c3_ex2 || null;
+                return {
+                    caseId, itemId,
+                    tag: "EXHIBIT 02 // NOTICE VERSION B",
+                    title: "Version B of Transit Notice #MT-2026-088 (Oct 15)",
+                    evidenceHtml: `<div class="doc-sheet"><div class="doc-sheet-meta"><span>NOTICE ID: MT-2026-088</span><span>DATE: OCTOBER 15, 2026</span><span>HEADER: PUBLIC BULLETIN</span></div><p><strong>Paragraph 1:</strong> Central Loop rail service will suspend overnight between 01:00 AM and 04:30 AM for signal calibration.</p><p><em>[Paragraph 2 omitted in this copy]</em></p><p><strong>Paragraph 3:</strong> Direct rider inquiries to Central Dispatch Desk.</p></div>`,
+                    questions: [
+                        { id: "c3_sep1", label: "1. Compare Version A & B: 'The two versions contain verified date and Paragraph 2 differences.'", options: case003SeparationItems[0].options, savedValue: savedLabChoices003.separation.c3_sep1 || "" },
+                        { id: "claimClass", label: "2. Classify: 'Because Version B differs from Version A, officials automatically committed intentional misconduct.'", options: [{ value: "", text: "-- Select classification --" }, ...STANDARD_CLASSIFICATIONS.map(c => ({ value: c.value, text: c.label }))], savedValue: saved ? saved.claimClass : "" }
+                    ],
+                    isCompleted: !!saved && verifiedSeparation003.has("c3_sep1")
+                };
+            }
+            if (itemId === "c3_ex3") {
+                collectedEvidence003.add("2");
+                openedRecords003.add("timeline");
+                const saved = v3dIntakeAssessments.case003.c3_ex3 || null;
+                return {
+                    caseId, itemId,
+                    tag: case003RecordsDetail.timeline.code,
+                    title: case003RecordsDetail.timeline.title,
+                    evidenceHtml: case003RecordsDetail.timeline.viewerHtml,
+                    questions: [
+                        { id: "claimClass", label: "Based on the publication timeline, how should 'No record documents the staging-to-live sequence' be classified?", options: [{ value: "", text: "-- Select classification --" }, ...STANDARD_CLASSIFICATIONS.map(c => ({ value: c.value, text: c.label }))], savedValue: saved ? saved.claimClass : "" }
+                    ],
+                    isCompleted: !!saved
+                };
+            }
+            if (itemId === "c3_ex4") {
+                collectedEvidence003.add("3");
+                openedRecords003.add("revision");
+                const questions = [];
+                ["c3_chg1", "c3_chg2"].forEach(cid => {
+                    const chg = case003ChangeConnections.find(x => x.id === cid);
+                    const prev = savedLabChoices003.connections[cid] || {};
+                    questions.push({ id: cid + "__rec", groupHeader: `${chg.code}: ${chg.changeTitle}`, label: "1. Connect to relevant record:", options: chg.recordOptions, savedValue: prev.rec || "" });
+                    questions.push({ id: cid + "__st", label: "2. Explains or fails to explain?", options: chg.statusOptions, savedValue: prev.st || "" });
+                });
+                const sep3 = case003SeparationItems[2];
+                questions.push({ id: "c3_sep3", groupHeader: sep3.dimension, label: sep3.prompt, options: sep3.options, savedValue: savedLabChoices003.separation.c3_sep3 || "" });
+                return {
+                    caseId, itemId,
+                    tag: case003RecordsDetail.revision.code,
+                    title: case003RecordsDetail.revision.title,
+                    evidenceHtml: case003RecordsDetail.revision.viewerHtml,
+                    questions,
+                    isCompleted: connectedChanges003.has("c3_chg1") && connectedChanges003.has("c3_chg2") && verifiedSeparation003.has("c3_sep3")
+                };
+            }
+            if (itemId === "c3_ex5") {
+                collectedEvidence003.add("4");
+                openedRecords003.add("archive");
+                const questions = [];
+                ["c3_chg3", "c3_chg4"].forEach(cid => {
+                    const chg = case003ChangeConnections.find(x => x.id === cid);
+                    const prev = savedLabChoices003.connections[cid] || {};
+                    questions.push({ id: cid + "__rec", groupHeader: `${chg.code}: ${chg.changeTitle}`, label: "1. Connect to relevant record:", options: chg.recordOptions, savedValue: prev.rec || "" });
+                    questions.push({ id: cid + "__st", label: "2. Explains or fails to explain?", options: chg.statusOptions, savedValue: prev.st || "" });
+                });
+                [case003SeparationItems[1], case003SeparationItems[3]].forEach(sep => {
+                    questions.push({ id: sep.id, groupHeader: sep.dimension, label: sep.prompt, options: sep.options, savedValue: savedLabChoices003.separation[sep.id] || "" });
+                });
+                return {
+                    caseId, itemId,
+                    tag: case003RecordsDetail.archive.code,
+                    title: case003RecordsDetail.archive.title,
+                    evidenceHtml: case003RecordsDetail.archive.viewerHtml,
+                    questions,
+                    isCompleted: connectedChanges003.has("c3_chg3") && connectedChanges003.has("c3_chg4") && verifiedSeparation003.has("c3_sep2") && verifiedSeparation003.has("c3_sep4")
+                };
+            }
+        }
+        return null;
+    },
+
+    submitEvidenceAssessment(caseId, itemId, values) {
+        const vals = values || {};
+        if (Object.values(vals).some(v => !v)) {
+            return { ok: false, message: "Complete all questions alongside the evidence before saving." };
+        }
+
+        if (caseId === "case001") {
+            if (itemId === "c1_ev0") {
+                const art = labArtifacts.screenshot;
+                const alreadyDone = !!v3dIntakeAssessments.case001.c1_ev0;
+                if (vals.proves !== art.correctProves || vals.uncertain !== art.correctUncertain || vals.claimClass !== "unverified") {
+                    if (!alreadyDone) {
+                        investigationTelemetry.labArtifactMistakes += 1;
+                        logTelemetryEvent("NEWSROOM // PENALTY", "Misclassified Viral Screenshot provenance or claim status.", true);
+                    }
+                    saveUnifiedProgress();
+                    return { ok: false, message: "Re-read the cropped screenshot: it proves the Sector 4 notice appeared, leaves removal reason uncertain, and leaves deliberate deletion Unverified." };
+                }
+                v3dIntakeAssessments.case001.c1_ev0 = { ...vals };
+                if (!verifiedArtifacts.has("screenshot")) {
+                    verifiedArtifacts.add("screenshot");
+                    investigationTelemetry.labArtifactsVerified = verifiedArtifacts.size;
+                    logTelemetryEvent("NEWSROOM // VERIFIED", "Assessed Clue A & Viral Screenshot.");
+                }
+                savedAssessments.screenshot = { proves: vals.proves, uncertain: vals.uncertain };
+                syncCase001ClueDiligence();
+                saveUnifiedProgress();
+                return { ok: true, message: "Assessment recorded! Clues & Viral Screenshot logged." };
+            }
+            if (itemId === "c1_ev1" || itemId === "c1_ev2") {
+                const alreadyDone = !!v3dIntakeAssessments.case001[itemId];
+                if (vals.claimClass !== "unverified") {
+                    if (!alreadyDone) {
+                        investigationTelemetry.labArtifactMistakes += 1;
+                        logTelemetryEvent("NEWSROOM // PENALTY", `Overclaimed from ${itemId === "c1_ev1" ? "secondary article" : "missing front-page notice"}.`, true);
+                    }
+                    saveUnifiedProgress();
+                    return { ok: false, message: "Neither secondary coverage nor an absent front-page notice proves why it disappeared — classify as Unverified until primary server records are checked." };
+                }
+                v3dIntakeAssessments.case001[itemId] = { ...vals };
+                syncCase001ClueDiligence();
+                saveUnifiedProgress();
+                return { ok: true, message: "Assessment recorded to Case 001 file." };
+            }
+            const labMap = { c1_docV1: "docV1", c1_docV2: "docV2", c1_pubRecord: "pubRecord" };
+            const artKey = labMap[itemId];
+            if (artKey && labArtifacts[artKey]) {
+                const item = labArtifacts[artKey];
+                const alreadyDone = verifiedArtifacts.has(artKey);
+                if (vals.proves !== item.correctProves || vals.uncertain !== item.correctUncertain) {
+                    if (!alreadyDone) {
+                        investigationTelemetry.labArtifactMistakes += 1;
+                        logTelemetryEvent("FORENSIC LAB // PENALTY", `Misclassified ${item.title}.`, true);
+                    }
+                    saveUnifiedProgress();
+                    return { ok: false, message: "Check the record timestamps and flags carefully to separate what is proven from what remains uncertain." };
+                }
+                if (!alreadyDone) {
+                    verifiedArtifacts.add(artKey);
+                    investigationTelemetry.labArtifactsVerified = verifiedArtifacts.size;
+                    logTelemetryEvent("FORENSIC LAB // VERIFIED", `Verified ${item.title}.`);
+                }
+                savedAssessments[artKey] = { proves: vals.proves, uncertain: vals.uncertain };
+                saveUnifiedProgress();
+                return { ok: true, message: "Forensic assessment saved." };
+            }
+        }
+
+        if (caseId === "case002") {
+            const expectedClass = { c2_ex1: "unverified", c2_ex2: "unverified", c2_ex3: "misleading", c2_ex5: "unverified" }[itemId];
+            if (expectedClass) {
+                const alreadyDone = !!v3dIntakeAssessments.case002[itemId];
+                if (vals.claimClass !== expectedClass) {
+                    if (!alreadyDone) case002Telemetry.labMistakes += 1;
+                    saveUnifiedProgress();
+                    const hint = itemId === "c2_ex3"
+                        ? "Mixing true public details with unproven/false claims to imply authority is Misleading."
+                        : "Without chain-of-custody verification, visual realism or stripped metadata leaves authenticity Unverified.";
+                    return { ok: false, message: hint };
+                }
+                v3dIntakeAssessments.case002[itemId] = { ...vals };
+                saveUnifiedProgress();
+                return { ok: true, message: "Assessment saved to Case 002 file." };
+            }
+            if (itemId === "c2_ex4") {
+                let allOk = true;
+                case002ClaimEvaluations.forEach(c => {
+                    const ev = vals[c.id + "__ev"];
+                    const st = vals[c.id + "__st"];
+                    if (ev === c.correctEvidence && st === c.correctStatus) {
+                        evaluatedClaims002.add(c.id);
+                        savedLabClaims002[c.id] = { ev, st };
+                    } else {
+                        allOk = false;
+                        if (!evaluatedClaims002.has(c.id)) case002Telemetry.labMistakes += 1;
+                    }
+                });
+                saveUnifiedProgress();
+                return allOk
+                    ? { ok: true, message: "All 4 spoken claims verified against the Municipal Bulletin!" }
+                    : { ok: false, message: "One or more claim matches need review against Exhibit 04 (Gate 4 & B7 confirmed; Badge #4491 & blackout refuted)." };
+            }
+        }
+
+        if (caseId === "case003") {
+            if (itemId === "c3_ex1" || itemId === "c3_ex3") {
+                const alreadyDone = !!v3dIntakeAssessments.case003[itemId];
+                if (vals.claimClass !== "unverified") {
+                    if (!alreadyDone) case003Telemetry.labMistakes += 1;
+                    saveUnifiedProgress();
+                    return { ok: false, message: "This record alone does not establish live broadcast or leak origin — classify as Unverified." };
+                }
+                v3dIntakeAssessments.case003[itemId] = { ...vals };
+                saveUnifiedProgress();
+                return { ok: true, message: "Assessment saved to Case 003 file." };
+            }
+            if (itemId === "c3_ex2") {
+                const alreadyDone = !!v3dIntakeAssessments.case003.c3_ex2 && verifiedSeparation003.has("c3_sep1");
+                if (vals.c3_sep1 !== case003SeparationItems[0].correctValue || vals.claimClass !== "misleading") {
+                    if (!alreadyDone) case003Telemetry.labMistakes += 1;
+                    saveUnifiedProgress();
+                    return { ok: false, message: "Document differences are an Established Fact, while claiming a difference automatically proves malice is Misleading." };
+                }
+                verifiedSeparation003.add("c3_sep1");
+                savedLabChoices003.separation.c3_sep1 = vals.c3_sep1;
+                v3dIntakeAssessments.case003.c3_ex2 = { claimClass: vals.claimClass };
+                saveUnifiedProgress();
+                return { ok: true, message: "Version B & comparison baseline saved." };
+            }
+            if (itemId === "c3_ex4" || itemId === "c3_ex5") {
+                const chgIds = itemId === "c3_ex4" ? ["c3_chg1", "c3_chg2"] : ["c3_chg3", "c3_chg4"];
+                const sepIds = itemId === "c3_ex4" ? ["c3_sep3"] : ["c3_sep2", "c3_sep4"];
+                let allOk = true;
+                chgIds.forEach(cid => {
+                    const chg = case003ChangeConnections.find(x => x.id === cid);
+                    const rec = vals[cid + "__rec"];
+                    const st = vals[cid + "__st"];
+                    if (rec === chg.correctRecord && st === chg.correctStatus) {
+                        connectedChanges003.add(cid);
+                        savedLabChoices003.connections[cid] = { rec, st };
+                    } else {
+                        allOk = false;
+                        if (!connectedChanges003.has(cid)) case003Telemetry.labMistakes += 1;
+                    }
+                });
+                sepIds.forEach(sid => {
+                    const sep = case003SeparationItems.find(x => x.id === sid);
+                    if (vals[sid] === sep.correctValue) {
+                        verifiedSeparation003.add(sid);
+                        savedLabChoices003.separation[sid] = vals[sid];
+                    } else {
+                        allOk = false;
+                        if (!verifiedSeparation003.has(sid)) case003Telemetry.labMistakes += 1;
+                    }
+                });
+                saveUnifiedProgress();
+                return allOk
+                    ? { ok: true, message: "Record connections & evidentiary boundaries verified!" }
+                    : { ok: false, message: "Check which records document the edit vs. what fails to establish Fleet Depot availability or human motive." };
+            }
+        }
+        return { ok: false, message: "Unknown evidence station." };
+    },
+
+    getLabBoardData(caseId) {
+        if (caseId === "case001") {
+            return {
+                mode: "links",
+                title: "Forensic Evidence Correlation",
+                subtitle: "Connect matching pairs to establish the 17:48 -> 18:02 -> 18:04 chain of custody.",
+                nodes: [
+                    { id: "screenshot", label: "Item 01: Viral Screenshot" },
+                    { id: "docV1", label: "Item 02: Document Version 1" },
+                    { id: "docV2", label: "Item 03: Document Version 2" },
+                    { id: "pubRecord", label: "Item 04: Publication Record" }
+                ],
+                established: Array.from(establishedLinks).map(k => ({ key: k, ...validConnections[k] })),
+                requiredCount: 3
+            };
+        }
+        if (caseId === "case003") {
+            const compareGrid = document.querySelector("#lab003 .c3-compare-grid");
+            return {
+                mode: "compare",
+                title: "Side-by-Side Comparison: Version A vs. Version B",
+                subtitle: "Highlighted date, distribution tag, and Paragraph 2 differences.",
+                compareHtml: compareGrid ? compareGrid.outerHTML : "<p>Version A (Oct 14, Paragraph 2 present) vs Version B (Oct 15, Paragraph 2 omitted).</p>"
+            };
+        }
+        return {
+            mode: "summary",
+            title: "Case 002 Forensic Status",
+            subtitle: "Review spoken claims and methodology standards at the surrounding pods.",
+            evaluatedCount: evaluatedClaims002.size,
+            methodologyDone: !!v3dIntakeAssessments.case002.c2_ex5
+        };
+    },
+
+    submitLabBoardLink(caseId, nodeA, nodeB) {
+        if (caseId !== "case001") return { ok: false, message: "Not applicable." };
+        if (!nodeA || !nodeB || nodeA === nodeB) return { ok: false, message: "Select two distinct evidence items." };
+        const pairKey = [nodeA, nodeB].sort().join("|");
+        const match = validConnections[pairKey];
+        if (!match) {
+            investigationTelemetry.labLinkMistakes += 1;
+            logTelemetryEvent("FORENSIC LAB // PENALTY", "Attempted unsupported evidence correlation.", true);
+            saveUnifiedProgress();
+            return { ok: false, message: "No direct forensic link between those two items. Pair a document revision with the screenshot or publication record." };
+        }
+        if (establishedLinks.has(pairKey)) {
+            return { ok: true, message: "That forensic link is already recorded." };
+        }
+        establishedLinks.add(pairKey);
+        investigationTelemetry.labLinksEstablished = establishedLinks.size;
+        logTelemetryEvent("FORENSIC LAB // LINKED", `Linked ${match.label}.`);
+        saveUnifiedProgress();
+        return { ok: true, message: `Verified (${establishedLinks.size}/3): ${match.label}` };
+    },
+
+    getWitnessData(caseId, witnessId) {
+        const bank = caseId === "case001" ? witnessProfiles : caseId === "case002" ? case002Witnesses : case003Witnesses;
+        const p = bank && bank[witnessId];
+        if (!p) return null;
+
+        if (caseId === "case001") {
+            const asked = askedQuestions[witnessId] || new Set();
+            const lastIdx = lastAskedIndex[witnessId];
+            return {
+                caseId, witnessId,
+                idTag: p.idTag,
+                name: witnessId === "devon" ? "Devon Hale" : "Mira Solis",
+                role: p.role,
+                context: p.context,
+                questions: p.questions.map((q, i) => ({ index: i, q: q.q, asked: asked.has(i) })),
+                currentResponse: lastIdx !== null && p.questions[lastIdx] ? {
+                    index: lastIdx,
+                    answer: p.questions[lastIdx].answer,
+                    knows: p.questions[lastIdx].note,
+                    heard: null,
+                    unconfirmed: null
+                } : null,
+                allAsked: asked.size >= p.questions.length,
+                evalFields: [
+                    { id: "v1", label: "1. Classify this witness's core claim:", options: p.verdictOptions, savedValue: savedWitnessEvals[witnessId]?.verdict || "" },
+                    { id: "v2", label: "2. Select supporting evidence detail:", options: p.reasonOptions, savedValue: savedWitnessEvals[witnessId]?.reason || "" }
+                ],
+                isEvaluated: evaluatedWitnesses.has(witnessId)
+            };
+        }
+
+        if (caseId === "case002") {
+            const asked = askedQuestionsC2[witnessId] || new Set();
+            const lastIdx = lastAskedIndexC2[witnessId];
+            return {
+                caseId, witnessId,
+                idTag: p.idTag,
+                name: witnessId === "marcus" ? "Marcus Thorn" : "Elena Rostova",
+                role: p.role,
+                context: p.context,
+                questions: p.questions.map((q, i) => ({ index: i, q: q.q, asked: asked.has(i) })),
+                currentResponse: lastIdx !== null && p.questions[lastIdx] ? {
+                    index: lastIdx,
+                    answer: p.questions[lastIdx].answer,
+                    knows: p.questions[lastIdx].knows,
+                    heard: p.questions[lastIdx].heard,
+                    unconfirmed: p.questions[lastIdx].unconfirmed
+                } : null,
+                allAsked: asked.size >= p.questions.length,
+                evalFields: [
+                    {
+                        id: "v1", label: "1. Classify Witness Knowledge Level:",
+                        options: [
+                            { value: "", text: "-- Select witness classification --" },
+                            { value: "direct_eyewitness", text: "Direct Eyewitness — Present at Gate 4 at 7:15 pm" },
+                            { value: "secondary_viewer", text: "Secondary Viewer — Encountered clip later on feed aggregator" }
+                        ],
+                        savedValue: savedWitnessEvalsC2[witnessId]?.v1 || ""
+                    },
+                    {
+                        id: "v2", label: "2. Identify Key Evidence Takeaway:",
+                        options: [
+                            { value: "", text: "-- Select factual takeaway --" },
+                            { value: "gate_smoke_direct", text: "Saw Gate 4 drop & smoke; confirmed Badge #4491 absent from shift" },
+                            { value: "viral_secondary_only", text: "Confirmed video realism & location details, but lacks ground knowledge" }
+                        ],
+                        savedValue: savedWitnessEvalsC2[witnessId]?.v2 || ""
+                    }
+                ],
+                isEvaluated: evaluatedWitnessesC2.has(witnessId)
+            };
+        }
+
+        const asked = askedQuestionsC3[witnessId] || new Set();
+        const lastIdx = lastAskedIndexC3[witnessId];
+        return {
+            caseId, witnessId,
+            idTag: p.idTag,
+            name: witnessId === "sen" ? "R. Sen" : "Nadia Patel",
+            role: p.role,
+            context: p.context,
+            questions: p.questions.map((q, i) => ({ index: i, q: q.q, asked: asked.has(i) })),
+            currentResponse: lastIdx !== null && p.questions[lastIdx] ? {
+                index: lastIdx,
+                answer: p.questions[lastIdx].answer,
+                knows: p.questions[lastIdx].knows,
+                heard: p.questions[lastIdx].heard,
+                unconfirmed: p.questions[lastIdx].unconfirmed
+            } : null,
+            allAsked: asked.size >= p.questions.length,
+            evalFields: [
+                {
+                    id: "v1", label: "1. Classify how this witness handled Notice #MT-2026-088:",
+                    options: [
+                        { value: "", text: "-- Select witness handling role --" },
+                        { value: "staging_clerk", text: "Staging Records Clerk — Uploaded draft Version A to preview queue; knows normal pre-release revision process" },
+                        { value: "community_sharer", text: "Community Sharer — Reposted a forwarded screenshot of Version A at 09:30 AM without creating or editing either notice" }
+                    ],
+                    savedValue: savedWitnessEvalsC3[witnessId]?.v1 || ""
+                },
+                {
+                    id: "v2", label: "2. Identify what this witness CANNOT personally confirm:",
+                    options: [
+                        { value: "", text: "-- Select evidentiary boundary --" },
+                        { value: "sen_limit", text: "Cannot confirm whether Fleet Depot lacked overnight buses, M. Kael's internal motive, or who leaked the staging draft" },
+                        { value: "nadia_limit", text: "Cannot confirm who originally screenshotted Version A, whether Version A was ever live, or why Paragraph 2 was removed" }
+                    ],
+                    savedValue: savedWitnessEvalsC3[witnessId]?.v2 || ""
+                }
+            ],
+            isEvaluated: evaluatedWitnessesC3.has(witnessId)
+        };
+    },
+
+    askWitnessQuestion(caseId, witnessId, qIndex) {
+        if (caseId === "case001") {
+            const p = witnessProfiles[witnessId];
+            if (!p || !p.questions[qIndex]) return null;
+            if (!askedQuestions[witnessId].has(qIndex)) {
+                askedQuestions[witnessId].add(qIndex);
+                investigationTelemetry.witnessQuestionsAsked = askedQuestions.devon.size + askedQuestions.mira.size;
+                logTelemetryEvent("WITNESS ROOM", `Asked ${witnessId === "devon" ? "Devon Hale" : "Mira Solis"} Q${qIndex + 1}.`);
+            }
+            lastAskedIndex[witnessId] = qIndex;
+        } else if (caseId === "case002") {
+            const p = case002Witnesses[witnessId];
+            if (!p || !p.questions[qIndex]) return null;
+            askedQuestionsC2[witnessId].add(qIndex);
+            lastAskedIndexC2[witnessId] = qIndex;
+            discoveredFactsC2.add(`${witnessId}_q${qIndex}`);
+        } else if (caseId === "case003") {
+            const p = case003Witnesses[witnessId];
+            if (!p || !p.questions[qIndex]) return null;
+            askedQuestionsC3[witnessId].add(qIndex);
+            lastAskedIndexC3[witnessId] = qIndex;
+            discoveredFactsC3.add(`${witnessId}_q${qIndex}`);
+        }
+        saveUnifiedProgress();
+        return this.getWitnessData(caseId, witnessId);
+    },
+
+    submitWitnessEvaluation(caseId, witnessId, v1, v2) {
+        if (!v1 || !v2) return { ok: false, message: "Select both classification options before logging." };
+        if (caseId === "case001") {
+            const p = witnessProfiles[witnessId];
+            const already = evaluatedWitnesses.has(witnessId);
+            if (v1 !== p.correctVerdict || v2 !== p.correctReason) {
+                if (!already) {
+                    investigationTelemetry.witnessEvalMistakes += 1;
+                    logTelemetryEvent("WITNESS ROOM // PENALTY", `Incorrect evaluation for ${witnessId}.`, true);
+                }
+                saveUnifiedProgress();
+                return { ok: false, message: "Re-examine the witness answers against the 18:02–18:04 timeline and cropped footer." };
+            }
+            if (!already) {
+                evaluatedWitnesses.add(witnessId);
+                investigationTelemetry.witnessesEvaluated = evaluatedWitnesses.size;
+                logTelemetryEvent("WITNESS ROOM // VERIFIED", `Evaluated ${witnessId === "devon" ? "Devon Hale" : "Mira Solis"}.`);
+            }
+            savedWitnessEvals[witnessId] = { verdict: v1, reason: v2 };
+            saveUnifiedProgress();
+            return { ok: true, message: "Witness testimony evaluation saved." };
+        }
+        if (caseId === "case002") {
+            const p = case002Witnesses[witnessId];
+            const already = evaluatedWitnessesC2.has(witnessId);
+            if (v1 !== p.correctClassification || v2 !== p.correctFact) {
+                if (!already) case002Telemetry.witnessMistakes += 1;
+                saveUnifiedProgress();
+                return { ok: false, message: "Evaluation mismatch. Compare what this witness personally saw vs. second-hand rumours." };
+            }
+            evaluatedWitnessesC2.add(witnessId);
+            savedWitnessEvalsC2[witnessId] = { v1, v2 };
+            saveUnifiedProgress();
+            return { ok: true, message: "Witness evaluation saved to Case 002." };
+        }
+        if (caseId === "case003") {
+            const p = case003Witnesses[witnessId];
+            const already = evaluatedWitnessesC3.has(witnessId);
+            if (v1 !== p.correctRole || v2 !== p.correctLimit) {
+                if (!already) case003Telemetry.witnessMistakes += 1;
+                saveUnifiedProgress();
+                return { ok: false, message: "Assessment mismatch. Check what this witness personally handled vs. what remains unconfirmed." };
+            }
+            evaluatedWitnessesC3.add(witnessId);
+            savedWitnessEvalsC3[witnessId] = { v1, v2 };
+            saveUnifiedProgress();
+            return { ok: true, message: "Witness assessment saved to Case 003." };
+        }
+        return { ok: false, message: "Unknown witness." };
+    },
+
+    getWitnessBoardData(caseId) {
+        if (caseId === "case001") {
+            return {
+                mode: "links",
+                title: "Testimony & Evidence Synthesis",
+                subtitle: "Connect each witness statement or newsroom clue with the physical record it corroborates.",
+                nodes: [
+                    { id: "hale", label: "Witness 01: Devon Hale's Log Statement" },
+                    { id: "solis", label: "Witness 02: Mira Solis's Screenshot Claim" },
+                    { id: "ledger", label: "Lab Record: 18:02 TTL / 18:04 V2 Ledger" },
+                    { id: "cropped", label: "Newsroom Clue: Cropped Viral Post" }
+                ],
+                established: Array.from(establishedWLinks).map(k => ({ key: k, ...witnessEvidenceLinks[k] })),
+                requiredCount: 3
+            };
+        }
+        const facts = caseId === "case002"
+            ? Array.from(discoveredFactsC2).map(fk => {
+                const [w, q] = fk.split("_q");
+                const item = case002Witnesses[w]?.questions[Number(q)];
+                return item ? `${w === "marcus" ? "M. Thorn" : "E. Rostova"} Q${Number(q) + 1}: ${item.knows}` : "";
+            }).filter(Boolean)
+            : Array.from(discoveredFactsC3).map(fk => {
+                const [w, q] = fk.split("_q");
+                const item = case003Witnesses[w]?.questions[Number(q)];
+                return item ? `${w === "sen" ? "R. Sen" : "Nadia Patel"} Q${Number(q) + 1}: ${item.knows} (Limit: ${item.unconfirmed})` : "";
+            }).filter(Boolean);
+        return {
+            mode: "facts",
+            title: "Witness Facts & Boundaries Log",
+            subtitle: "Interview witnesses across the table to log direct observations and limits.",
+            facts
+        };
+    },
+
+    submitWitnessBoardLink(caseId, nodeA, nodeB) {
+        if (caseId !== "case001") return { ok: false, message: "Not applicable." };
+        if (!nodeA || !nodeB || nodeA === nodeB) return { ok: false, message: "Select two distinct items." };
+        const pairKey = [nodeA, nodeB].sort().join("|");
+        const match = witnessEvidenceLinks[pairKey];
+        if (!match) {
+            investigationTelemetry.witnessLinkMistakes += 1;
+            logTelemetryEvent("WITNESS ROOM // PENALTY", "Attempted unsupported testimony-evidence pairing.", true);
+            saveUnifiedProgress();
+            return { ok: false, message: "Those two items do not directly corroborate each other. Pair a witness statement with its matching record or clue." };
+        }
+        if (establishedWLinks.has(pairKey)) return { ok: true, message: "That testimony link is already recorded." };
+        establishedWLinks.add(pairKey);
+        investigationTelemetry.witnessLinksEstablished = establishedWLinks.size;
+        logTelemetryEvent("WITNESS ROOM // LINKED", `Connected ${match.label}.`);
+        saveUnifiedProgress();
+        return { ok: true, message: `Link verified (${establishedWLinks.size}/3): ${match.label}` };
+    },
+
+    getAiSynthesisData(caseId) {
+        if (caseId === "case001") {
+            return {
+                mode: "links",
+                title: "AI Claim-to-Evidence Reconciliation",
+                subtitle: "Pair each AI claim with the verified evidence finding that tests or qualifies it.",
+                nodes: [
+                    { id: "ai_motive", label: "AI Claim: Cover-Up Ruled Out by Pattern" },
+                    { id: "ai_timeline", label: "AI Claim: 17:48 / 18:02 / 18:04 Sequence" },
+                    { id: "ai_every", label: "AI Claim: Every Citizen Saw Banner" },
+                    { id: "ev_motive", label: "Evidence: Timer vs. Unproven Intent" },
+                    { id: "ev_ledger", label: "Evidence: Ledger & Hale Shift Log" },
+                    { id: "ev_reach", label: "Evidence: Cropped Capture & Single User" }
+                ],
+                established: Array.from(reconciledAiLinks).map(k => ({ key: k, ...aiReconciliationPairs[k] })),
+                requiredCount: 3
+            };
+        }
+        const screenId = caseId === "case002" ? "aiCentre002" : "aiCentre003";
+        const screen = document.getElementById(screenId);
+        const cards = screen ? Array.from(screen.querySelectorAll(".c2-ai-summary-item")).map(el => ({
+            code: el.querySelector(".case-code")?.textContent || "",
+            text: el.querySelector("p")?.textContent.trim() || ""
+        })) : [];
+        return {
+            mode: "summary",
+            title: caseId === "case002" ? "Assistant Evidence Summary (Case 002)" : "AI Comparison & Competing Hypotheses (Case 003)",
+            subtitle: "The AI is an assistant, not an authority. Its confidence percentage is never proof.",
+            cards,
+            reviewed: caseId === "case002" ? c2AiSummaryReviewed : c3AiSummaryReviewed
+        };
+    },
+
+    acknowledgeAiSynthesis(caseId) {
+        if (caseId === "case002") c2AiSummaryReviewed = true;
+        if (caseId === "case003") c3AiSummaryReviewed = true;
+        saveUnifiedProgress();
+        return { ok: true, message: "AI synthesis acknowledged. Now audit each claim pillar around the AI Core." };
+    },
+
+    submitAiBoardLink(caseId, nodeA, nodeB) {
+        if (caseId !== "case001") return { ok: false, message: "Not applicable." };
+        if (!nodeA || !nodeB || nodeA === nodeB) return { ok: false, message: "Select one AI claim and one evidence finding." };
+        const pairKey = [nodeA, nodeB].sort().join("|");
+        const match = aiReconciliationPairs[pairKey];
+        if (!match) {
+            investigationTelemetry.aiLinkMistakes += 1;
+            logTelemetryEvent("AI CENTRE // PENALTY", "Invalid AI claim-to-evidence pairing.", true);
+            saveUnifiedProgress();
+            return { ok: false, message: "Those two items do not pair directly. Match each AI claim with its corresponding evidence finding." };
+        }
+        if (reconciledAiLinks.has(pairKey)) return { ok: true, message: "Already reconciled." };
+        reconciledAiLinks.add(pairKey);
+        investigationTelemetry.aiLinksReconciled = reconciledAiLinks.size;
+        logTelemetryEvent("AI CENTRE // RECONCILED", `Reconciled ${match.label}.`);
+        saveUnifiedProgress();
+        return { ok: true, message: `Reconciled (${reconciledAiLinks.size}/3): ${match.label}` };
+    },
+
+    getAiClaimData(caseId, claimId) {
+        if (caseId === "case001") {
+            const p = aiPrompts.find(x => x.id === claimId);
+            if (!p) return null;
+            if (!queriedAiIds.has(p.id)) {
+                queriedAiIds.add(p.id);
+                investigationTelemetry.aiPromptsQueried = queriedAiIds.size;
+                logTelemetryEvent("AI CENTRE", `Queried ${p.code}.`);
+                saveUnifiedProgress();
+            }
+            return {
+                caseId, claimId,
+                code: p.code,
+                question: p.question,
+                statement: p.aiResponse,
+                confidence: p.confidenceLabel,
+                caveat: p.caveatHint,
+                ratingOptions: p.verdictOptions,
+                evidenceOptions: p.checkOptions,
+                savedRating: savedAiAudits[p.id]?.verdict || "",
+                savedEvidence: savedAiAudits[p.id]?.check || "",
+                isAudited: auditedAiIds.has(p.id)
+            };
+        }
+        const list = caseId === "case002" ? case002AiStatements : case003AiStatements;
+        const item = list.find(x => x.id === claimId);
+        if (!item) return null;
+        const saved = caseId === "case002" ? savedC2AiAudits[item.id] : savedC3AiAudits[item.id];
+        const ratingOptions = caseId === "case002"
+            ? [
+                { value: "", text: "-- Select factual classification --" },
+                { value: "supported", text: "Supported — Directly backed by verified Case 002 records" },
+                { value: "contradicted", text: "Contradicted — Directly refuted by verified Case 002 records" },
+                { value: "unverified", text: "Unverified — Cannot be proven from Case 002 evidence" }
+            ]
+            : [
+                { value: "", text: "-- Select classification label --" },
+                { value: "supported", text: "Supported — Directly established by verified Case 003 records" },
+                { value: "contradicted", text: "Contradicted — Directly refuted by verified Case 003 records" },
+                { value: "unverified", text: "Unverified — Plausible hypothesis, cannot be proven from Case 003 records" },
+                { value: "misleading", text: "Misleading — Uses partial facts or accusations to imply an unproven conclusion" }
+            ];
+        return {
+            caseId, claimId,
+            code: item.code,
+            question: item.shortTitle,
+            statement: item.statement,
+            confidence: item.confidenceLabel,
+            caveat: item.caveatNote,
+            ratingOptions,
+            evidenceOptions: item.evidenceOptions,
+            savedRating: saved ? saved.label : "",
+            savedEvidence: saved ? saved.evidence : "",
+            isAudited: (caseId === "case002" ? auditedC2AiIds : auditedC3AiIds).has(item.id)
+        };
+    },
+
+    submitAiClaimAudit(caseId, claimId, rating, evidence) {
+        if (!rating || !evidence) return { ok: false, message: "Select both a classification and justifying evidence." };
+        if (caseId === "case001") {
+            const p = aiPrompts.find(x => x.id === claimId);
+            if (!p) return { ok: false, message: "Claim not found." };
+            const already = auditedAiIds.has(p.id);
+            if (rating !== p.correctVerdict || evidence !== p.correctCheck) {
+                if (!already) {
+                    investigationTelemetry.aiAuditMistakes += 1;
+                    logTelemetryEvent("AI CENTRE // PENALTY", `Failed audit on ${p.code}.`, true);
+                }
+                saveUnifiedProgress();
+                return { ok: false, message: "Audit mismatch. Compare the AI wording against the ledger timestamps, cropped screenshot, and witness records." };
+            }
+            if (!already) {
+                auditedAiIds.add(p.id);
+                investigationTelemetry.aiAuditsCompleted = auditedAiIds.size;
+                logTelemetryEvent("AI CENTRE // AUDITED", `Audited ${p.code}.`);
+            }
+            savedAiAudits[p.id] = { verdict: rating, check: evidence };
+            saveUnifiedProgress();
+            return { ok: true, message: "AI claim audit saved!" };
+        }
+        const list = caseId === "case002" ? case002AiStatements : case003AiStatements;
+        const item = list.find(x => x.id === claimId);
+        if (!item) return { ok: false, message: "Statement not found." };
+        const auditedSet = caseId === "case002" ? auditedC2AiIds : auditedC3AiIds;
+        const savedMap = caseId === "case002" ? savedC2AiAudits : savedC3AiAudits;
+        const already = auditedSet.has(item.id);
+        if (rating !== item.correctLabel || evidence !== item.correctEvidence) {
+            if (!already) {
+                if (caseId === "case002") c2AiAuditMistakes += 1;
+                else case003Telemetry.aiAuditMistakes += 1;
+            }
+            saveUnifiedProgress();
+            return { ok: false, message: "Audit mismatch. Remember AI confidence is not proof — verify against primary records." };
+        }
+        auditedSet.add(item.id);
+        savedMap[item.id] = { label: rating, evidence };
+        saveUnifiedProgress();
+        return { ok: true, message: "AI statement audit verified & recorded!" };
+    },
+
+    getVerdictReviewData(caseId) {
+        if (caseId === "case001") {
+            syncCase001ClueDiligence();
+            const t = investigationTelemetry;
+            const summaryItems = [
+                {
+                    label: "Newsroom Exhibits & Claims",
+                    done: isNewsroomComplete("case001"),
+                    detail: `${Math.min(t.newsExhibitsCollected, 3)}/3 exhibits discovered; deliberate deletion kept Unverified.`
+                },
+                {
+                    label: "Forensic Laboratory Records",
+                    done: isLabComplete("case001"),
+                    detail: `${verifiedArtifacts.size}/4 artifacts verified (V1 15-min TTL, V2 18:04 update, Server Ledger 18:02 exit); ${establishedLinks.size}/3 correlations.`
+                },
+                {
+                    label: "Witness Room Interviews",
+                    done: isWitnessComplete("case001"),
+                    detail: `Devon Hale & Mira Solis interviewed (${t.witnessQuestionsAsked}/6 questions) and linked (${establishedWLinks.size}/3).`
+                },
+                {
+                    label: "AI Analysis Centre",
+                    done: isAiComplete("case001"),
+                    detail: `${auditedAiIds.size}/3 AI claims audited & ${reconciledAiLinks.size}/3 reconciled.`
+                }
+            ];
+            const missing = summaryItems.filter(s => !s.done).map(s => s.label);
+            return {
+                caseId,
+                title: "Case 001 Final Verdict Console",
+                centralClaim: "\"City officials deliberately deleted an emergency warning.\"",
+                summaryItems,
+                missing,
+                requiresWrittenOnly: true,
+                savedWritten: verdict001SavedText || (finalVerdictAnswerEl ? finalVerdictAnswerEl.value : ""),
+                submitted: finalVerdictSubmitted,
+                scores: finalVerdictSubmitted ? computeVerdictScores(finalVerdictAnswerPoints) : null,
+                officialConclusion: finalVerdictSubmitted ? {
+                    ruling: "UNVERIFIED (Deliberate Deletion) // V1 auto-expired at 18:02; V2 replaced it at 18:04.",
+                    explanation: "The server publication ledger confirms V1's 15-minute provisional window ended at 18:02:00 and V2 posted at 18:04:09 after supervisor sign-off. However, no record establishes personal internal intent, so deliberate deletion cannot be claimed as proven."
+                } : null
+            };
+        }
+
+        if (caseId === "case002") {
+            const summaryItems = [
+                { label: "Intake Exhibits (01–03)", done: isNewsroomComplete("case002"), detail: `${collectedEvidence002.size}/5 total exhibits logged; Ex 01–03 assessed.` },
+                { label: "Forensic Lab (Ex 04–05 & 4 Claims)", done: isLabComplete("case002"), detail: `${evaluatedClaims002.size}/4 spoken claims verified against Municipal Bulletin.` },
+                { label: "Witness Interviews", done: isWitnessComplete("case002"), detail: `Marcus Thorn & Elena Rostova evaluated (${askedQuestionsC2.marcus.size + askedQuestionsC2.elena.size}/6 questions).` },
+                { label: "AI Analysis Centre", done: isAiComplete("case002"), detail: `${auditedC2AiIds.size}/4 AI statements audited.` }
+            ];
+            const missing = summaryItems.filter(s => !s.done).map(s => s.label);
+            const allItems = [case002VerdictClaims.main, ...case002VerdictClaims.supporting];
+            // Collect previously recorded classifications without forcing re-selection from scratch!
+            const priorLabels = {
+                c2_v_main: v3dIntakeAssessments.case002.c2_ex1?.claimClass || "",
+                c2_v_sup1: (savedLabClaims002.c2_claim1?.st === "supported" && savedLabClaims002.c2_claim2?.st === "supported") ? "supported" : "",
+                c2_v_sup2: (savedLabClaims002.c2_claim3?.st === "contradicted" && savedLabClaims002.c2_claim4?.st === "contradicted") ? "contradicted" : "",
+                c2_v_sup3: v3dIntakeAssessments.case002.c2_ex3?.claimClass || "",
+                c2_v_sup4: v3dIntakeAssessments.case002.c2_ex2?.claimClass || ""
+            };
+            const claims = allItems.map(item => ({
+                id: item.id,
+                code: item.code,
+                claimText: item.claimText,
+                placeholder: item.placeholder,
+                hintLabel: item.hintLabel,
+                savedLabel: (verdict002Answers[item.id] && verdict002Answers[item.id].label) || priorLabels[item.id] || "",
+                savedReason: (verdict002Answers[item.id] && verdict002Answers[item.id].reason) || ""
+            }));
+            return {
+                caseId,
+                title: "Case 002 Final Verdict Console",
+                centralClaim: "\"The viral video showing 'Kiran Vance' is an authentic recording filmed at North Rail Gate 4.\"",
+                summaryItems,
+                missing,
+                claims,
+                submitted: verdict002Submitted,
+                scores: verdict002Submitted ? computeCase002AirScores() : null,
+                officialConclusion: verdict002Submitted ? {
+                    ruling: "UNVERIFIED (Video Origin) // Gate 4 & B7 Supported; Badge #4491 & Blackout Contradicted.",
+                    explanation: "Exhibit 04 and Marcus Thorn confirm the 7:15 pm Gate 4 closure and Substation B7 arc, while refuting Badge #4491 and any manual blackout order. Because visual realism and stripped EXIF tags cannot prove origin or synthesis, video authenticity remains Unverified."
+                } : null
+            };
+        }
+
+        const summaryItems = [
+            { label: "Intake Exhibits (01–03)", done: isNewsroomComplete("case003"), detail: `${collectedEvidence003.size}/5 total records logged; Ex 01–03 assessed.` },
+            { label: "Forensic Lab (Comparison, #REV-088, #ARC-2026-088)", done: isLabComplete("case003"), detail: `${connectedChanges003.size}/4 change links & ${verifiedSeparation003.size}/4 boundaries verified.` },
+            { label: "Witness Interviews", done: isWitnessComplete("case003"), detail: `R. Sen & Nadia Patel evaluated (${askedQuestionsC3.sen.size + askedQuestionsC3.nadia.size}/6 questions).` },
+            { label: "AI Analysis Centre", done: isAiComplete("case003"), detail: `${auditedC3AiIds.size}/4 AI statements audited.` }
+        ];
+        const missing = summaryItems.filter(s => !s.done).map(s => s.label);
+        const priorLabels = {
+            c3_v_pub: verifiedSeparation003.has("c3_sep2") ? "supported" : "",
+            c3_v_exp: (connectedChanges003.has("c3_chg1") && connectedChanges003.has("c3_chg2")) ? "contradicted" : "",
+            c3_v_misconduct: (connectedChanges003.has("c3_chg4") && verifiedSeparation003.has("c3_sep4")) ? "unverified" : "",
+            c3_v_framing: v3dIntakeAssessments.case003.c3_ex2?.claimClass || ""
+        };
+        const claims = case003VerdictClaims.map(item => ({
+            id: item.id,
+            code: item.code,
+            claimText: item.claimText,
+            placeholder: item.placeholder,
+            hintLabel: item.hintLabel,
+            savedLabel: (verdict003Answers[item.id] && verdict003Answers[item.id].label) || priorLabels[item.id] || "",
+            savedReason: (verdict003Answers[item.id] && verdict003Answers[item.id].reason) || ""
+        }));
+        return {
+            caseId,
+            title: "Case 003 Final Verdict Console",
+            centralClaim: "\"Version B is the official published record; edits are documented, while depot bus reality & intent remain unverified.\"",
+            summaryItems,
+            missing,
+            claims,
+            submitted: verdict003Submitted,
+            scores: verdict003Submitted ? computeCase003AirScores() : null,
+            officialConclusion: verdict003Submitted ? {
+                ruling: "Version B Supported as Live Record // #REV-088 Explains Process // Intent Unverified.",
+                explanation: "Archive Entry #ARC-2026-088 confirms Version B was the sole live bulletin and Version A remained a superseded staging draft. Revision Slip #REV-088 documents the stated pre-release reason, while Fleet Depot bus availability and personal intent remain Unverified."
+            } : null
+        };
+    },
+
+    submitFinalVerdict(caseId, payload) {
+        if (caseId === "case001") {
+            if (!isNewsroomComplete("case001") || !isLabComplete("case001") || !isWitnessComplete("case001") || !isAiComplete("case001")) {
+                return { ok: false, message: "Complete all required room assessments before submitting your final verdict." };
+            }
+            const answer = String((payload && payload.writtenAnswer) || "").trim();
+            if (!answer) return { ok: false, message: "Write your evidence-based conclusion in your own words before submitting." };
+
+            verdict001SavedText = answer;
+            if (finalVerdictAnswerEl) finalVerdictAnswerEl.value = answer;
+            if (!finalVerdictSubmitted) {
+                finalVerdictAnswerPoints = scoreCase001WrittenVerdict(answer);
+                finalVerdictSubmitted = true;
+                case001Completed = true;
+            }
+            if (!case001LeaderboardRecorded) {
+                const sc = computeVerdictScores(finalVerdictAnswerPoints).total;
+                case001LeaderboardRecorded = recordLeaderboardResult("case001", sc, "case001LeaderboardList", "case001LeaderboardStatus");
+            }
+            saveUnifiedProgress();
+            return { ok: true, message: "Case 001 Verdict submitted!", review: this.getVerdictReviewData("case001") };
+        }
+
+        if (caseId === "case002") {
+            if (!isNewsroomComplete("case002") || !isLabComplete("case002") || !isWitnessComplete("case002") || !isAiComplete("case002")) {
+                return { ok: false, message: "Complete all required assessments across Intake, Lab, Witness Room, and AI Centre first." };
+            }
+            const allItems = [case002VerdictClaims.main, ...case002VerdictClaims.supporting];
+            const answers = (payload && payload.claims) || {};
+            const itemFeedback = {};
+            let allPassed = true;
+
+            allItems.forEach(item => {
+                const entry = answers[item.id] || {};
+                const label = entry.label || "";
+                const reason = (entry.reason || "").trim();
+                verdict002Answers[item.id] = { label, reason };
+                const reasonCheck = validateEvidenceReason(reason, item.evidenceKeywords);
+
+                if (!label) {
+                    allPassed = false;
+                    itemFeedback[item.id] = { ok: false, msg: "Select a classification label." };
+                    return;
+                }
+                if (label !== item.correctLabel) {
+                    allPassed = false;
+                    if (!verdict002VerifiedIds.has(item.id) && !verdict002Submitted) {
+                        case002Telemetry.verdictMistakes += 1;
+                    }
+                    itemFeedback[item.id] = { ok: false, msg: "Label mismatch — check whether records confirm, refute, leave unverified, or expose misleading framing." };
+                    return;
+                }
+                if (!reasonCheck.ok) {
+                    allPassed = false;
+                    if (!verdict002VerifiedIds.has(item.id) && !verdict002Submitted) {
+                        case002Telemetry.reasonAttempts += 1;
+                    }
+                    itemFeedback[item.id] = { ok: false, msg: reasonCheck.msg };
+                    return;
+                }
+                verdict002VerifiedIds.add(item.id);
+                verdict002EvidencePoints.set(item.id, reasonCheck.points);
+                itemFeedback[item.id] = { ok: true, msg: reasonCheck.msg };
+            });
+
+            if (allPassed && verdict002VerifiedIds.size === 5) {
+                verdict002Submitted = true;
+                case002Telemetry.completed = true;
+                markCase002CompleteOnSelectionScreen();
+                const scores = computeCase002AirScores();
+                if (!case002Telemetry.leaderboardRecorded) {
+                    case002Telemetry.leaderboardRecorded = recordLeaderboardResult("case002", scores.total, "c2LeaderboardList", "c2LeaderboardStatus");
+                }
+                saveUnifiedProgress();
+                return { ok: true, message: "Case 002 Verdict submitted!", itemFeedback, review: this.getVerdictReviewData("case002") };
+            }
+            saveUnifiedProgress();
+            return { ok: false, message: "Review highlighted verdict claims below.", itemFeedback };
+        }
+
+        if (caseId === "case003") {
+            if (!isNewsroomComplete("case003") || !isLabComplete("case003") || !isWitnessComplete("case003") || !isAiComplete("case003")) {
+                return { ok: false, message: "Complete all required assessments across Intake, Lab, Witness Room, and AI Centre first." };
+            }
+            const answers = (payload && payload.claims) || {};
+            const itemFeedback = {};
+            let allPassed = true;
+
+            case003VerdictClaims.forEach(item => {
+                const entry = answers[item.id] || {};
+                const label = entry.label || "";
+                const reason = (entry.reason || "").trim();
+                verdict003Answers[item.id] = { label, reason };
+                const reasonCheck = validateEvidenceReason(reason, item.evidenceKeywords, 3);
+
+                if (!label) {
+                    allPassed = false;
+                    itemFeedback[item.id] = { ok: false, msg: "Select a classification label." };
+                    return;
+                }
+                if (label !== item.correctLabel) {
+                    allPassed = false;
+                    if (!verdict003VerifiedIds.has(item.id) && !verdict003Submitted) {
+                        case003Telemetry.verdictMistakes += 1;
+                    }
+                    itemFeedback[item.id] = { ok: false, msg: "Label mismatch — check #ARC-2026-088, #REV-088, and what remains unproven." };
+                    return;
+                }
+                if (!reasonCheck.ok) {
+                    allPassed = false;
+                    if (!verdict003VerifiedIds.has(item.id) && !verdict003Submitted) {
+                        case003Telemetry.reasonAttempts += 1;
+                    }
+                    itemFeedback[item.id] = { ok: false, msg: reasonCheck.msg };
+                    return;
+                }
+                verdict003VerifiedIds.add(item.id);
+                verdict003EvidencePoints.set(item.id, reasonCheck.points);
+                itemFeedback[item.id] = { ok: true, msg: reasonCheck.msg };
+            });
+
+            if (allPassed && verdict003VerifiedIds.size === 4) {
+                verdict003Submitted = true;
+                case003Telemetry.completed = true;
+                markCase003CompleteOnSelectionScreen();
+                const scores = computeCase003AirScores();
+                if (!case003Telemetry.leaderboardRecorded) {
+                    case003Telemetry.leaderboardRecorded = recordLeaderboardResult("case003", scores.total, "c3LeaderboardList", "c3LeaderboardStatus");
+                }
+                saveUnifiedProgress();
+                return { ok: true, message: "Case 003 Verdict submitted!", itemFeedback, review: this.getVerdictReviewData("case003") };
+            }
+            saveUnifiedProgress();
+            return { ok: false, message: "Review highlighted verdict determinations below.", itemFeedback };
+        }
+        return { ok: false, message: "Unknown case." };
+    },
+
+    getNotebookData(caseId, catalog) {
+        const discovered = [];
+        const undiscoveredHints = [];
+        const evs = (catalog && catalog.evidences) || [];
+        evs.forEach((ev, idx) => {
+            const isFound = getAllEvidenceProgressIds(caseId).includes(ev.id) || this.isItemAssessed(caseId, ev.id, ev.room || "newsroom");
+            if (isFound) {
+                discovered.push({
+                    id: ev.id,
+                    name: ev.name,
+                    room: ev.room === "lab" ? "Forensic Laboratory" : "Evidence Intake / Newsroom",
+                    summary: ev.summary,
+                    assessed: this.isItemAssessed(caseId, ev.id, ev.room || "newsroom")
+                });
+            } else {
+                undiscoveredHints.push({
+                    room: ev.room === "lab" ? "Forensic Laboratory" : "Evidence Intake / Newsroom",
+                    hint: ev.hint || `Investigate ${ev.zone || "the workstations"} in ${ev.room === "lab" ? "Forensic Laboratory" : "Evidence Intake"}.`
+                });
+            }
+        });
+
+        const witnesses = ((catalog && catalog.witnesses) || []).map(w => {
+            const data = this.getWitnessData(caseId, w.id);
+            const askedCount = data ? data.questions.filter(q => q.asked).length : 0;
+            return {
+                name: w.name,
+                role: w.role,
+                askedCount,
+                totalQuestions: data ? data.questions.length : 0,
+                evaluated: data ? data.isEvaluated : false
+            };
+        });
+
+        const aiClaims = ((catalog && catalog.aiClaims) || []).map(c => ({
+            code: c.code,
+            title: c.title,
+            auditedRuling: this.getAiAuditedRuling(caseId, c.id)
+        }));
+
+        return {
+            caseId,
+            title: (catalog && catalog.title) || caseId.toUpperCase(),
+            discovered,
+            undiscoveredCount: undiscoveredHints.length,
+            undiscoveredHints,
+            witnesses,
+            aiClaims,
+            completed: this.isCaseCompleted(caseId),
+            leaderboard: readLeaderboard() || []
+        };
+    },
+
+    resetCase(caseId) {
+        if (caseId === "case001") {
+            resetAllCase001State();
+            v3dIntakeAssessments.case001 = {};
+            verdict001SavedText = "";
+        } else if (caseId === "case002") {
+            resetAllCase002State();
+            v3dIntakeAssessments.case002 = {};
+            Object.keys(savedLabClaims002).forEach(k => delete savedLabClaims002[k]);
+            Object.keys(savedWitnessEvalsC2).forEach(k => delete savedWitnessEvalsC2[k]);
+            Object.keys(verdict002Answers).forEach(k => delete verdict002Answers[k]);
+        } else if (caseId === "case003") {
+            resetAllCase003State();
+            v3dIntakeAssessments.case003 = {};
+            savedLabChoices003.connections = {};
+            savedLabChoices003.separation = {};
+            Object.keys(savedWitnessEvalsC3).forEach(k => delete savedWitnessEvalsC3[k]);
+            Object.keys(verdict003Answers).forEach(k => delete verdict003Answers[k]);
+            verdict003Submitted = false;
+        }
+        saveUnifiedProgress();
+    }
+};
+
+/* ---------- Restore Saved Session on Intro Screen ---------- */
+(function initSavedSessionGate() {
+    const resumeBtn = document.getElementById("resumeSavedButton");
+    const resumeStatus = document.getElementById("resumeSavedStatus");
+    const savedName = localStorage.getItem(INVESTIGATOR_NAME_STORAGE_KEY);
+    if (savedName && investigatorNameInput && !investigatorNameInput.value) {
+        investigatorNameInput.value = savedName;
+    }
+    const loaded = loadUnifiedProgress();
+    if (loaded && resumeBtn && resumeStatus) {
+        const caseLabel = String(loaded.activeCaseId || "case001").toUpperCase();
+        const roomLabel = String(loaded.activeRoom || "hub").toUpperCase();
+        resumeStatus.textContent = `Saved investigation found (${loaded.investigatorName || savedName || "Investigator"} — ${caseLabel} // ${roomLabel}).`;
+        resumeBtn.hidden = false;
+        resumeBtn.addEventListener("click", () => {
+            const entered = (investigatorNameInput ? investigatorNameInput.value.trim() : "") || loaded.investigatorName || "Investigator";
+            investigatorName = entered;
+            isAdminBypass = entered.toLowerCase() === "adminpsbbtest";
+            localStorage.setItem(INVESTIGATOR_NAME_STORAGE_KEY, entered);
+            stopDemo();
+            introEl.hidden = true;
+            casesScreen.hidden = true;
+            if (typeof window.openAetherCityHub === "function") {
+                window.openAetherCityHub(loaded);
+            }
+        });
+    }
+})();
 </script>
     <script src="vendor/three.min.js"></script>
     <!-- game.js intentionally omitted: its contents duplicate the inline game script and caused global redeclaration errors. -->

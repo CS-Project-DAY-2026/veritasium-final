@@ -96,13 +96,53 @@
     case002: new Set(),
     case003: new Set()
   };
+  const labInspected = {
+    case001: new Set(),
+    case002: new Set(),
+    case003: new Set()
+  };
+  const labPinsFound = new Set();
+  const labVaultsOpened = new Set();
+  const labVaultVisuals = {};
+  const labVaultConfig = {
+    case001: {
+      pin: "0419",
+      boardTag: "SHIFT NOTES // ANALYST WHITEBOARD",
+      boardTitle: "PUBLICATION SERVER PIN: 0419",
+      boardLines: ["Case reference: AC-2026-0419", "Archive terminal access // authorized review only"],
+      boardFooter: "Use this case reference at the secure server.",
+      serverTag: "SECURE PUBLICATION SERVER",
+      unlockedTitle: "LEDGER AVAILABLE",
+      unlockedLines: ["AC-2026-0419 // V1 & V2", "Manual wipe: no entry"]
+    },
+    case002: {
+      pin: "1942",
+      boardTag: "UPLOAD LOG // ANALYST WHITEBOARD",
+      boardTitle: "MEDIA ARCHIVE PIN: 1942",
+      boardLines: ["Clip upload timestamp: 19:42 (7:42 PM)", "Use the logged time at the secure media server."],
+      boardFooter: "Verify the upload trail before drawing conclusions.",
+      serverTag: "SECURE MEDIA EVIDENCE SERVER",
+      unlockedTitle: "OFFICIAL BULLETIN",
+      unlockedLines: ["NORTH RAIL // GATE 4 & B7", "Badge #4491 retired // no manual blackout"]
+    },
+    case003: {
+      pin: "0610",
+      boardTag: "ARCHIVE NOTES // ANALYST WHITEBOARD",
+      boardTitle: "CIVIC ARCHIVE PIN: 0610",
+      boardLines: ["Version B live bulletin: 06:10 AM", "Use the verified publication time at the archive server."],
+      boardFooter: "Publication status does not establish intent.",
+      serverTag: "SECURE CIVIC ARCHIVE SERVER",
+      unlockedTitle: "ARCHIVE ENTRY",
+      unlockedLines: ["ARC-2026-088 // VERSION B", "Sole live bulletin // 06:10 AM"]
+    }
+  };
   const intakeSearchStarted = new Set();
   const intakeSearchHints = [
     "Check the West editor workstation at the back of the newsroom, near its monitor stand.",
     "Search the East editor workstation opposite the first desk, close to the mug.",
     "Look over the West desk closer to the room entrance; a record is tucked beside the paper stack.",
-    "Inspect the top shelf of the filing cabinet along the East wall.",
-    "Check the East editor workstation beside the central bullpen."
+    "Search the East editor workstation closer to the entrance, beside the central bullpen.",
+    "Check the rear archive review workstation, between the two file shelves."
   ];
 
   const player = {
@@ -115,6 +155,8 @@
   const keys = {
     forward: false,
     back: false,
+    strafeLeft: false,
+    strafeRight: false,
     turnLeft: false,
     turnRight: false,
     sprint: false
@@ -138,15 +180,36 @@
   let readerPanel = null;
   let readerScan = null;
   let readerScale = 1;
+  let readerLayoutScale = 1;
+  let activeReaderSpec = null;
+  let readerBodyPages = [];
+  let readerPageIndex = 0;
   let pauseMenu = null;
   let paused = false;
   let mouseSensitivity = MOUSE_SENS;
+  let invertY = false;
   try {
     mouseSensitivity = Number(localStorage.getItem("veritasium-camera-sensitivity") || MOUSE_SENS);
+    invertY = localStorage.getItem("veritasium-invert-y") === "1";
   } catch (_) {}
 
-  const animated = [];
+  let audioCtx = null;
+  let audioMaster = null;
+  let audioVolume = 0.35;
+  try {
+    const storedVolume = localStorage.getItem("veritasium-audio-volume");
+    if (storedVolume != null) audioVolume = Number(storedVolume);
+  } catch (_) {}
+  if (!Number.isFinite(audioVolume)) audioVolume = 0.35;
+  audioVolume = clamp(audioVolume, 0, 1);
+
+  const globalAnimated = [];
+  let activeRoomAnimated = [];
   const hubKiosks = [];
+  let activeInterviewWitnessId = null;
+  let witnessSpeakingUntil = 0;
+  let savedCameraState = null;
+  let cameraTransition = null;
 
   // -----------------------------------------------------------------------
   // SMALL UTILITIES
@@ -166,6 +229,14 @@
     return catalogs[key] || null;
   }
 
+  function labEvidenceFor(key) {
+    const cat = catalogFor(key) || {};
+    if (Array.isArray(cat.labEvidences)) return cat.labEvidences;
+    return (cat.labEvidenceIds || [])
+      .map((id) => (cat.evidences || []).find((ev) => ev.id === id))
+      .filter(Boolean);
+  }
+
   function accentCss() {
     const cat = catalogFor(activeCaseId);
     return (cat && cat.theme) || metaFor(activeCaseId).color;
@@ -180,6 +251,89 @@
     return Math.max(a, Math.min(b, v));
   }
 
+  // -----------------------------------------------------------------------
+  // AMBIENT / INTERACTION AUDIO (WebAudio, started on first input gesture)
+  // -----------------------------------------------------------------------
+  function ensureAudio() {
+    if (audioCtx) {
+      if (audioCtx.state === "suspended") {
+        try { audioCtx.resume(); } catch (_) {}
+      }
+      return audioCtx;
+    }
+    const AudioCtor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtor) return null;
+    try {
+      audioCtx = new AudioCtor();
+      audioMaster = audioCtx.createGain();
+      audioMaster.gain.value = audioVolume;
+      audioMaster.connect(audioCtx.destination);
+
+      // Low civic-hall hum: two detuned oscillators through a soft low-pass.
+      const humGain = audioCtx.createGain();
+      humGain.gain.value = 0.055;
+      const humFilter = audioCtx.createBiquadFilter();
+      humFilter.type = "lowpass";
+      humFilter.frequency.value = 260;
+      const humA = audioCtx.createOscillator();
+      humA.type = "sine";
+      humA.frequency.value = 55;
+      const humB = audioCtx.createOscillator();
+      humB.type = "triangle";
+      humB.frequency.value = 82.5;
+      humA.connect(humFilter);
+      humB.connect(humFilter);
+      humFilter.connect(humGain);
+      humGain.connect(audioMaster);
+      humA.start();
+      humB.start();
+      return audioCtx;
+    } catch (_) {
+      audioCtx = null;
+      return null;
+    }
+  }
+
+  function setAudioVolume(value) {
+    audioVolume = clamp(Number(value) || 0, 0, 1);
+    if (audioMaster) audioMaster.gain.value = audioVolume;
+    try { localStorage.setItem("veritasium-audio-volume", String(audioVolume)); } catch (_) {}
+  }
+
+  function playTone(frequency, duration, type, gain) {
+    const ctx = ensureAudio();
+    if (!ctx || audioVolume <= 0.001) return;
+    try {
+      const osc = ctx.createOscillator();
+      const envelope = ctx.createGain();
+      osc.type = type || "sine";
+      osc.frequency.value = frequency;
+      envelope.gain.setValueAtTime(0.0001, ctx.currentTime);
+      envelope.gain.linearRampToValueAtTime(gain || 0.05, ctx.currentTime + 0.012);
+      envelope.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + duration);
+      osc.connect(envelope);
+      envelope.connect(audioMaster);
+      osc.start();
+      osc.stop(ctx.currentTime + duration + 0.03);
+    } catch (_) {}
+  }
+
+  function interactionSound(kind) {
+    if (kind === "collect") {
+      playTone(660, 0.16, "sine", 0.055);
+      playTone(990, 0.22, "sine", 0.032);
+    } else if (kind === "open") {
+      playTone(440, 0.12, "triangle", 0.04);
+    } else if (kind === "close") {
+      playTone(320, 0.1, "triangle", 0.03);
+    } else if (kind === "deny") {
+      playTone(150, 0.22, "sawtooth", 0.035);
+    } else if (kind === "door") {
+      playTone(220, 0.28, "sine", 0.05);
+      playTone(330, 0.32, "sine", 0.028);
+    }
+  }
+
   function readWorldProgress() {
     try {
       const raw = localStorage.getItem(SAVE_KEY);
@@ -192,17 +346,32 @@
   function saveWorldProgress() {
     try {
       const evidence = {};
+      const labEvidence = {};
       Object.keys(collected).forEach((key) => {
         evidence[key] = Array.from(collected[key]);
+        labEvidence[key] = Array.from(labInspected[key]);
       });
       localStorage.setItem(SAVE_KEY, JSON.stringify({
         activeCaseId,
         mode: currentMode,
         evidence,
+        labEvidence,
+        labPinsFound: Array.from(labPinsFound),
+        labVaultsOpened: Array.from(labVaultsOpened),
         position: { x: player.pos.x, z: player.pos.z, yaw: player.yaw },
         savedAt: new Date().toISOString()
       }));
     } catch (_) {}
+  }
+
+  const savedLabPuzzleProgress = readWorldProgress();
+  if (savedLabPuzzleProgress) {
+    Object.keys(labInspected).forEach((key) => {
+      (savedLabPuzzleProgress.labEvidence && savedLabPuzzleProgress.labEvidence[key] || [])
+        .forEach((id) => labInspected[key].add(id));
+    });
+    (savedLabPuzzleProgress.labPinsFound || []).forEach((key) => labPinsFound.add(normKey(key)));
+    (savedLabPuzzleProgress.labVaultsOpened || []).forEach((key) => labVaultsOpened.add(normKey(key)));
   }
 
   function canvasOf(w, h) {
@@ -559,8 +728,9 @@
       '    <strong data-hud="title">The Vanished Announcement</strong>' +
       "  </div>" +
       '  <div class="v3d-actions">' +
-      '    <button type="button" class="v3d-btn" data-v3d="dossier">CASE FILE</button>' +
+      '    <button type="button" class="v3d-btn" data-v3d="notebook">NOTEBOOK [N]</button>' +
       '    <button type="button" class="v3d-btn" data-v3d="hub">CITY HUB</button>' +
+      '    <button type="button" class="v3d-btn" data-v3d="pause">SETTINGS</button>' +
       '    <button type="button" class="v3d-btn primary" data-v3d="exit">EXIT</button>' +
       "  </div>" +
       "</div>" +
@@ -573,7 +743,7 @@
       '<div class="v3d-crosshair" data-hud="crosshair"></div>' +
       '<div class="v3d-toast" data-hud="toast"></div>' +
       '<div class="v3d-prompt" data-hud="prompt">Click the view to engage field controls.</div>' +
-      '<div class="v3d-help"><b>W/S</b> walk &nbsp; <b>A/D</b> turn &nbsp; <b>Mouse</b> look (swipe down to look up) &nbsp; <b>Shift</b> sprint &nbsp; <b>E</b> review / inspect &nbsp; <b>Esc</b> release cursor<br>Find and review every intake exhibit to unlock the Forensic Lab.</div>';
+      '<div class="v3d-help"><b>WASD</b> move &nbsp; <b>Mouse / ←→</b> look &nbsp; <b>Shift</b> sprint &nbsp; <b>E</b> inspect / interact &nbsp; <b>N</b> notebook &nbsp; <b>Esc</b> menu</div>';
 
     container.appendChild(hud);
 
@@ -587,6 +757,7 @@
       "  <h2>Investigation Paused</h2>" +
       '  <label>Camera sensitivity <input id="v3dSensitivity" type="range" min="0.0008" max="0.0045" step="0.0001"></label>' +
       '  <label>Interface volume <input id="v3dVolume" type="range" min="0" max="1" step="0.05" value="0.35"></label>' +
+      '  <label class="v3d-pause-check"><input id="v3dInvertY" type="checkbox"> Invert Y-axis camera look</label>' +
       '  <div class="v3d-pause-actions">' +
       '    <button type="button" class="v3d-btn primary" data-v3d-pause="resume">Resume</button>' +
       '    <button type="button" class="v3d-btn" data-v3d-pause="save">Save Progress</button>' +
@@ -600,10 +771,27 @@
       mouseSensitivity = Number(sensitivity.value);
       try { localStorage.setItem("veritasium-camera-sensitivity", String(mouseSensitivity)); } catch (_) {}
     });
+    const volume = pauseMenu.querySelector("#v3dVolume");
+    if (volume) {
+      volume.value = String(audioVolume);
+      volume.addEventListener("input", () => {
+        setAudioVolume(volume.value);
+        if (audioVolume > 0.001) interactionSound("open");
+      });
+    }
+    const invertYBox = pauseMenu.querySelector("#v3dInvertY");
+    if (invertYBox) {
+      invertYBox.checked = invertY;
+      invertYBox.addEventListener("change", () => {
+        invertY = !!invertYBox.checked;
+        try { localStorage.setItem("veritasium-invert-y", invertY ? "1" : "0"); } catch (_) {}
+      });
+    }
     pauseMenu.querySelector('[data-v3d-pause="resume"]').addEventListener("click", togglePause);
     pauseMenu.querySelector('[data-v3d-pause="save"]').addEventListener("click", () => {
       saveWorldProgress();
-      toast("PROGRESS SAVED // evidence and position recorded", false);
+      if (callbacks.onSaveProgress) callbacks.onSaveProgress();
+      toast("PROGRESS SAVED // investigation state recorded", false);
     });
     pauseMenu.querySelector('[data-v3d-pause="exit"]').addEventListener("click", () => {
       togglePause();
@@ -626,7 +814,7 @@
       btn.className = "v3d-stage";
       btn.dataset.stage = stage.key;
       btn.textContent = stage.label;
-      btn.addEventListener("click", () => setRoom(stage.key, null, activeCaseId));
+      btn.addEventListener("click", () => setRoom(stage.key, null, activeCaseId, currentMode));
       stagebar.appendChild(btn);
     });
 
@@ -641,14 +829,20 @@
     hudRefs.toast = hud.querySelector('[data-hud="toast"]');
     hudRefs.stageButtons = stagebar.querySelectorAll(".v3d-stage");
 
-    hud.querySelector('[data-v3d="dossier"]').addEventListener("click", () => {
-      if (callbacks.onOpenStage) {
+    hud.querySelector('[data-v3d="notebook"]').addEventListener("click", () => {
+      if (callbacks.onToggleNotebook) {
+        callbacks.onToggleNotebook(activeCaseId);
+      } else if (callbacks.onOpenStage) {
         callbacks.onOpenStage(activeCaseId, currentMode === "hub" ? "newsroom" : currentMode);
       }
     });
 
     hud.querySelector('[data-v3d="hub"]').addEventListener("click", () => {
       setRoom("hub", null, activeCaseId);
+    });
+
+    hud.querySelector('[data-v3d="pause"]').addEventListener("click", () => {
+      togglePause();
     });
 
     hud.querySelector('[data-v3d="exit"]').addEventListener("click", () => {
@@ -695,17 +889,17 @@
       btn.classList.toggle("is-active", stage === currentMode);
       const locked =
         (currentMode === "hub" && stage !== "hub") ||
-        (stage !== "hub" && callbacks.canEnterStage && !callbacks.canEnterStage(activeCaseId, stage)) ||
-        (stage === "lab" && !intakeComplete(activeCaseId));
+        (stage !== "hub" && callbacks.canEnterStage && !callbacks.canEnterStage(activeCaseId, stage));
       btn.disabled = locked;
       btn.classList.toggle("is-locked", locked);
     });
   }
 
   function intakeComplete(key) {
+    if (callbacks.isIntakeComplete) return !!callbacks.isIntakeComplete(key);
     const cat = catalogFor(key);
-    const total = cat && cat.evidences ? cat.evidences.length : 0;
-    return total > 0 && collected[key].size >= total;
+    const intakeItems = (cat && cat.evidences ? cat.evidences : []).filter((ev) => !ev.room || ev.room === "newsroom");
+    return intakeItems.length > 0 && intakeItems.every((ev) => collected[key].has(ev.id));
   }
 
   function updateHud() {
@@ -722,14 +916,19 @@
     const evidence = (cat && cat.evidences) || [];
     const witnesses = (cat && cat.witnesses) || [];
     const claims = (cat && cat.aiClaims) || [];
-    const verdict = (cat && cat.verdict) || null;
+    const statusInfo = callbacks.getHudStatus ? callbacks.getHudStatus(activeCaseId, currentMode) : null;
 
     let items = [];
     let head = "EXHIBIT LEDGER";
     let count = "";
     let note = "";
 
-    if (currentMode === "hub") {
+    if (statusInfo && Array.isArray(statusInfo.items)) {
+      head = statusInfo.head || head;
+      count = statusInfo.count || "";
+      items = statusInfo.items;
+      note = statusInfo.note || "";
+    } else if (currentMode === "hub") {
       head = "CASE DIRECTORY";
       count = "03";
       items = Object.keys(CASE_META).map((key) => {
@@ -738,46 +937,48 @@
       });
       note = "Walk up to a case beacon and press E to enter that investigation wing.";
     } else if (currentMode === "newsroom" || currentMode === "lab") {
-      head = currentMode === "newsroom" ? "INTAKE EXHIBITS" : "LAB SCAN QUEUE";
-      count = collected[activeCaseId].size + "/" + evidence.length;
-      items = evidence.map((ev) => ({
-        title: ev.name,
-        done: collected[activeCaseId].has(ev.id),
-        tag: ev.zone || ""
-      }));
+      const roomItems = currentMode === "lab"
+        ? labEvidenceFor(activeCaseId)
+        : evidence.filter((ev) => !ev.room || ev.room === "newsroom");
+      const doneItems = currentMode === "lab" ? labInspected[activeCaseId] : collected[activeCaseId];
+      const doneCount = roomItems.filter((ev) => doneItems.has(ev.id)).length;
+      head = currentMode === "newsroom" ? "INTAKE EXHIBITS" : "FORENSIC RECORDS";
+      count = doneCount + "/" + roomItems.length;
+      items = roomItems.map((ev) => {
+        const done = doneItems.has(ev.id);
+        return {
+          title: done ? ev.name : "UNDISCOVERED EXHIBIT",
+          done: done,
+          tag: done ? (ev.zone || "") : "explore the room to locate"
+        };
+      });
       note =
         currentMode === "newsroom"
-          ? "Open the intake desk search system for one lead at a time, then move around and inspect each hidden record. Logging all exhibits unlocks the Forensic Lab."
-          : "Scan pods display the laboratory finding tied to each intake exhibit. Re-read them before moving to witnesses.";
+          ? "Explore desks and terminals, inspect exhibits with E, and record your assessment. Use the Search Terminal for hints."
+          : "Examine each forensic station with E and record your findings before moving to the Witness Room.";
     } else if (currentMode === "witness") {
-      head = "WITNESS DOSSIERS";
+      head = "WITNESS INTERVIEWS";
       count = String(witnesses.length).padStart(2, "0");
       items = witnesses.map((w) => ({
         title: w.name + " // " + (w.tag || ""),
         done: false,
         tag: w.role || ""
       }));
-      note = "Read each statement and its evidentiary boundary. Testimony corroborates or limits claims; it never proves intent on its own.";
+      note = "Approach each witness booth and press E to conduct a 3D interview across the table.";
     } else if (currentMode === "ai") {
       head = "AI CLAIM AUDIT";
       count = String(claims.length).padStart(2, "0");
       items = claims.map((c) => ({
         title: c.code || c.id,
         done: false,
-        tag: c.ruling || ""
+        tag: "Awaiting audit"
       }));
-      note = "AI confidence is not evidence. Compare every statement against the intake exhibits and municipal records.";
+      note = "AI confidence is not evidence. Inspect each pillar with E and audit the claim against verified records.";
     } else if (currentMode === "verdict") {
-      head = "CASE CONCLUSIONS";
-      count = verdict && verdict.findings ? String(verdict.findings.length) : "0";
-      items = (verdict && verdict.findings ? verdict.findings : []).map((f) => ({
-        title: f,
-        done: true,
-        tag: ""
-      }));
-      note = verdict
-        ? "The chamber displays the evidence-bound conclusion. Open the full case file for the scored 2D verdict."
-        : "No verdict synced yet.";
+      head = "VERDICT CHAMBER";
+      count = "FINAL";
+      items = [{ title: "Review recorded assessments & submit verdict", done: false, tag: "Central Verdict Console" }];
+      note = "Approach the Verdict Console and press E to review your assessments and submit your ruling.";
     }
 
     hudRefs.loghead.textContent = head;
@@ -818,16 +1019,17 @@
 
   function defaultPrompt() {
     if (currentMode === "hub") {
-      return "<strong>W/S</strong> walk · <strong>A/D</strong> turn · swipe the mouse down to look up. Approach a case beacon and press <kbd>E</kbd> to enter.";
+      return "<strong>WASD</strong> move · <strong>Mouse</strong> look (click view to lock cursor). Approach a case beacon and press <kbd>E</kbd> to enter.";
     }
-    return "<strong>W/S</strong> walk · <strong>A/D</strong> turn · swipe the mouse down to look up. Inspect artifacts with <kbd>E</kbd>; side doors lead to the next chamber.";
+    return "<strong>WASD</strong> move · <strong>Mouse</strong> look · <kbd>E</kbd> inspect / open door · <kbd>N</kbd> Case Notebook · <kbd>Esc</kbd> menu.";
   }
 
   function setPrompt(action) {
     promptAction = action;
     if (!hudRefs.prompt) return;
     if (readerOpen) {
-      hudRefs.prompt.innerHTML = "<strong>HOLO-READER ACTIVE</strong> &nbsp; <kbd>E</kbd> closes the reader";
+      hudRefs.prompt.innerHTML =
+        "<strong>INSPECTION ACTIVE</strong> &nbsp; <kbd>←</kbd>/<kbd>→</kbd> pages &nbsp; <kbd>E</kbd> closes";
       hudRefs.prompt.classList.add("is-hot");
       hudRefs.crosshair.classList.remove("is-hot");
       return;
@@ -838,8 +1040,11 @@
       hudRefs.crosshair.classList.remove("is-hot");
       return;
     }
+    const lockedNote = action.kind === "stage" && callbacks.canEnterStage && !callbacks.canEnterStage(activeCaseId, action.stage)
+      ? " [LOCKED]"
+      : "";
     hudRefs.prompt.innerHTML =
-      '<kbd>E</kbd> <strong>' + action.label + "</strong>" + (action.hint ? " &nbsp;·&nbsp; " + action.hint : "");
+      '<kbd>E</kbd> <strong>' + action.label + lockedNote + "</strong>" + (action.hint ? " &nbsp;·&nbsp; " + action.hint : "");
     hudRefs.prompt.classList.add("is-hot");
     hudRefs.crosshair.classList.add("is-hot");
   }
@@ -917,12 +1122,12 @@
     glow.position.z = -0.07;
     reader.add(glow);
 
-    animated.push((t) => {
+    globalAnimated.push((t) => {
       if (!readerOpen) return;
       readerScan.position.y = Math.sin(t * 1.35) * 0.92;
       readerScan.material.opacity = 0.28 + (Math.sin(t * 2.2) + 1) * 0.13;
       readerScale += (1 - readerScale) * 0.16;
-      reader.scale.setScalar(0.9 + readerScale * 0.1);
+      reader.scale.setScalar(readerLayoutScale * (0.9 + readerScale * 0.1));
     });
   }
 
@@ -997,7 +1202,14 @@
     ctx.lineTo(w - 58, y - 22);
     ctx.stroke();
 
-    const body = spec.body || [];
+    const body = readerBodyPages[readerPageIndex] || [];
+    if (readerBodyPages.length > 1) {
+      ctx.font = "500 18px Consolas, monospace";
+      ctx.fillStyle = "rgba(169,232,255,0.65)";
+      ctx.textAlign = "right";
+      ctx.fillText("PAGE " + (readerPageIndex + 1) + " / " + readerBodyPages.length, w - 58, 118);
+      ctx.textAlign = "left";
+    }
     for (let i = 0; i < body.length; i += 1) {
       const isQuote = i === 0 && spec.quoteFirst;
       ctx.font = (isQuote ? "italic 400 27px Georgia, serif" : "400 24px Georgia, serif");
@@ -1039,13 +1251,47 @@
     if (readerTexture) readerTexture.needsUpdate = true;
   }
 
+  function paginateReaderBody(body) {
+    const chunks = [];
+    (body || []).forEach((entry) => {
+      const words = String(entry || "").trim().split(/\s+/).filter(Boolean);
+      let chunk = "";
+      words.forEach((word) => {
+        const next = chunk ? chunk + " " + word : word;
+        if (chunk && next.length > 180) {
+          chunks.push(chunk);
+          chunk = word;
+        } else {
+          chunk = next;
+        }
+      });
+      if (chunk) chunks.push(chunk);
+    });
+
+    const pages = [];
+    for (let i = 0; i < chunks.length; i += 3) {
+      pages.push(chunks.slice(i, i + 3));
+    }
+    return pages.length ? pages : [[]];
+  }
+
+  function changeReaderPage(delta) {
+    if (!readerOpen || readerBodyPages.length < 2) return;
+    readerPageIndex = (readerPageIndex + delta + readerBodyPages.length) % readerBodyPages.length;
+    drawReader(activeReaderSpec);
+  }
+
   function openReader(spec) {
     if (!reader) return;
+    interactionSound("open");
+    activeReaderSpec = spec;
+    readerBodyPages = paginateReaderBody(spec.body);
+    readerPageIndex = 0;
     drawReader(spec);
     readerOpen = true;
     readerScale = 0;
     reader.visible = true;
-    reader.scale.setScalar(0.9);
+    reader.scale.setScalar(readerLayoutScale * 0.9);
     if (hud) hud.classList.add("is-reading");
     Object.keys(keys).forEach((k) => {
       keys[k] = false;
@@ -1055,6 +1301,7 @@
 
   function closeReader() {
     if (!reader) return;
+    if (readerOpen) interactionSound("close");
     readerOpen = false;
     reader.visible = false;
     if (hud) hud.classList.remove("is-reading");
@@ -1067,12 +1314,14 @@
   // -----------------------------------------------------------------------
   const CENTER = new THREE.Vector2(0, 0);
   const tempForward = new THREE.Vector3();
+  const tempRight = new THREE.Vector3();
   const tempMove = new THREE.Vector3();
 
   function bindEvents() {
     const canvas = renderer.domElement;
 
     canvas.addEventListener("click", (e) => {
+      ensureAudio();
       if (controlsPaused) return;
       if (readerOpen) {
         closeReader();
@@ -1101,15 +1350,16 @@
 
     window.addEventListener("mousemove", (e) => {
       if (currentMode === "none" || controlsPaused) return;
+      const pitchSign = invertY ? 1 : -1;
       if (document.pointerLockElement === canvas) {
         player.yaw -= (e.movementX || 0) * mouseSensitivity;
-        player.pitch += (e.movementY || 0) * mouseSensitivity;
+        player.pitch += (e.movementY || 0) * mouseSensitivity * pitchSign;
         player.pitch = clamp(player.pitch, -1.35, 1.35);
       } else if (e.buttons & 1) {
         const dx = e.clientX - lastPointer.x;
         const dy = e.clientY - lastPointer.y;
         player.yaw -= dx * mouseSensitivity;
-        player.pitch = clamp(player.pitch + dy * mouseSensitivity, -1.35, 1.35);
+        player.pitch = clamp(player.pitch + dy * mouseSensitivity * pitchSign, -1.35, 1.35);
         lastPointer.x = e.clientX;
         lastPointer.y = e.clientY;
       }
@@ -1124,21 +1374,32 @@
 
     window.addEventListener("keydown", (e) => {
       if (currentMode === "none") return;
+      ensureAudio();
       const tag = (e.target && e.target.tagName ? e.target.tagName : "").toLowerCase();
       if (tag === "input" || tag === "textarea" || tag === "select") return;
       const k = e.key.toLowerCase();
+      if (readerOpen && (k === "arrowleft" || k === "arrowright")) {
+        e.preventDefault();
+        changeReaderPage(k === "arrowright" ? 1 : -1);
+        return;
+      }
       if (controlsPaused) {
         if (k === "escape" && callbacks.onCloseAssessment) {
           e.preventDefault();
           callbacks.onCloseAssessment();
+        } else if (k === "n" && callbacks.onToggleNotebook) {
+          e.preventDefault();
+          callbacks.onToggleNotebook(activeCaseId);
         }
         return;
       }
 
       if (k === "w" || k === "arrowup") keys.forward = true;
       if (k === "s" || k === "arrowdown") keys.back = true;
-      if (k === "a" || k === "arrowleft") keys.turnLeft = true;
-      if (k === "d" || k === "arrowright") keys.turnRight = true;
+      if (k === "a") keys.strafeLeft = true;
+      if (k === "d") keys.strafeRight = true;
+      if (k === "arrowleft") keys.turnLeft = true;
+      if (k === "arrowright") keys.turnRight = true;
       if (k === "shift") keys.sprint = true;
 
       if (k === "e") {
@@ -1148,6 +1409,12 @@
         } else if (promptAction) {
           activate(promptAction);
         }
+        return;
+      }
+
+      if (k === "n" && callbacks.onToggleNotebook) {
+        e.preventDefault();
+        callbacks.onToggleNotebook(activeCaseId);
         return;
       }
 
@@ -1162,17 +1429,11 @@
         return;
       }
 
-      if (k === "c" && callbacks.onOpenStage) {
-        e.preventDefault();
-        callbacks.onOpenStage(activeCaseId, currentMode === "hub" ? "newsroom" : currentMode);
-        return;
-      }
-
       if (["1", "2", "3", "4", "5"].indexOf(k) !== -1 && currentMode !== "hub") {
         const stage = STAGES[parseInt(k, 10) - 1];
         if (stage) {
           e.preventDefault();
-          setRoom(stage.key, null, activeCaseId);
+          setRoom(stage.key, null, activeCaseId, currentMode);
         }
       }
 
@@ -1183,8 +1444,10 @@
       const k = e.key.toLowerCase();
       if (k === "w" || k === "arrowup") keys.forward = false;
       if (k === "s" || k === "arrowdown") keys.back = false;
-      if (k === "a" || k === "arrowleft") keys.turnLeft = false;
-      if (k === "d" || k === "arrowright") keys.turnRight = false;
+      if (k === "a") keys.strafeLeft = false;
+      if (k === "d") keys.strafeRight = false;
+      if (k === "arrowleft") keys.turnLeft = false;
+      if (k === "arrowright") keys.turnRight = false;
       if (k === "shift") keys.sprint = false;
     });
 
@@ -1222,13 +1485,35 @@
     if (!camera) return;
     camera.rotation.order = "YXZ";
 
-    if (!readerOpen && !controlsPaused) {
+    if (cameraTransition) {
+      const lerpAmt = Math.min(1, dt * 8);
+      player.pos.x += (cameraTransition.x - player.pos.x) * lerpAmt;
+      player.pos.z += (cameraTransition.z - player.pos.z) * lerpAmt;
+      player.yaw += (cameraTransition.yaw - player.yaw) * lerpAmt;
+      player.pitch += (cameraTransition.pitch - player.pitch) * lerpAmt;
+      const eyeY = EYE + ((cameraTransition.yOffset || 0));
+      camera.position.set(player.pos.x, eyeY, player.pos.z);
+      if (
+        Math.abs(cameraTransition.x - player.pos.x) < 0.01 &&
+        Math.abs(cameraTransition.z - player.pos.z) < 0.01 &&
+        Math.abs(cameraTransition.yaw - player.yaw) < 0.005
+      ) {
+        player.pos.x = cameraTransition.x;
+        player.pos.z = cameraTransition.z;
+        player.yaw = cameraTransition.yaw;
+        player.pitch = cameraTransition.pitch;
+        cameraTransition = null;
+      }
+    } else if (!readerOpen && !controlsPaused) {
       if (keys.turnLeft) player.yaw += TURN_SPEED * dt;
       if (keys.turnRight) player.yaw -= TURN_SPEED * dt;
       tempForward.set(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+      tempRight.set(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
       tempMove.set(0, 0, 0);
       if (keys.forward) tempMove.add(tempForward);
       if (keys.back) tempMove.sub(tempForward);
+      if (keys.strafeRight) tempMove.add(tempRight);
+      if (keys.strafeLeft) tempMove.sub(tempRight);
 
       const moving = tempMove.lengthSq() > 0.0001;
       if (moving) {
@@ -1245,7 +1530,8 @@
       const bob = moving ? Math.sin(player.bob) * 0.03 : Math.sin(player.bob) * 0.006;
       camera.position.set(player.pos.x, EYE + bob, player.pos.z);
     } else {
-      camera.position.set(player.pos.x, EYE, player.pos.z);
+      const interviewDrop = activeInterviewWitnessId ? -0.18 : 0;
+      camera.position.set(player.pos.x, EYE + interviewDrop, player.pos.z);
     }
 
     camera.rotation.x = player.pitch;
@@ -1274,7 +1560,6 @@
     for (let i = 0; i < hits.length; i += 1) {
       const action = hits[i].object.userData.v3dAction;
       if (!action) continue;
-      if (currentMode === "newsroom" && action.kind === "evidence" && !intakeSearchStarted.has(activeCaseId)) continue;
       if (hits[i].distance <= INTERACT_DIST) {
         found = action;
         break;
@@ -1283,37 +1568,97 @@
     setPrompt(found);
   }
 
+  function markLabEvidenceInspected(ev) {
+    if (!ev || !ev.id) return;
+    labInspected[activeCaseId].add(ev.id);
+    refreshRoomStationMarkers(activeCaseId, "lab");
+    saveWorldProgress();
+    updateHud();
+  }
+
   function activate(action) {
     if (!action) return;
+    if (action.kind === "stage" || action.kind === "case" || action.kind === "dossier") {
+      interactionSound("door");
+    } else {
+      interactionSound("open");
+    }
     switch (action.kind) {
       case "evidence":
-        if (currentMode === "newsroom" && !intakeSearchStarted.has(activeCaseId)) {
-          toast("OPEN THE INTAKE SEARCH SYSTEM AT THE DESK TO GET YOUR FIRST LEAD.", true);
-          break;
-        }
         openEvidence(action.evidence, false);
         break;
       case "lab":
-        openEvidence(action.evidence, true);
+        markLabEvidenceInspected(action.evidence);
+        if (callbacks.onOpenItemAssessment && action.evidence) {
+          callbacks.onOpenItemAssessment(activeCaseId, "lab", action.evidence.id);
+        } else {
+          openEvidence(action.evidence, true);
+        }
+        break;
+      case "labPinClue":
+        labPinsFound.add(activeCaseId);
+        saveWorldProgress();
+        toast("PIN CLUE FOUND // enter the four-digit code at the secure case server.");
+        break;
+      case "labVault":
+        if (labVaultsOpened.has(activeCaseId)) {
+          markLabEvidenceInspected(action.evidence);
+          if (callbacks.onOpenItemAssessment) {
+            callbacks.onOpenItemAssessment(activeCaseId, "lab", action.evidence.id);
+          }
+        } else if (!labPinsFound.has(activeCaseId)) {
+          toast("SERVER LOCKED // inspect the whiteboard for the access PIN.", true);
+        } else if (callbacks.onRequestLabVaultPin) {
+          callbacks.onRequestLabVaultPin(activeCaseId);
+        }
+        break;
+      case "labBoard":
+        if (callbacks.onOpenLabBoard) callbacks.onOpenLabBoard(activeCaseId);
         break;
       case "witness":
         openWitness(action.witness);
         break;
+      case "witnessBoard":
+        if (callbacks.onOpenWitnessBoard) callbacks.onOpenWitnessBoard(activeCaseId);
+        break;
       case "ai":
         openAiClaim(action.claim);
         break;
+      case "aiSynthesis":
+        if (callbacks.onOpenAiSynthesis) callbacks.onOpenAiSynthesis(activeCaseId);
+        break;
       case "verdict":
-        if (callbacks.onOpenStage) callbacks.onOpenStage(activeCaseId, "verdict");
+        if (callbacks.onOpenVerdict) callbacks.onOpenVerdict(activeCaseId);
+        else if (callbacks.onOpenStage) callbacks.onOpenStage(activeCaseId, "verdict");
         else openVerdict();
         break;
       case "stage":
-        setRoom(action.stage, null, activeCaseId);
+        setRoom(action.stage, null, activeCaseId, currentMode);
         break;
       case "case":
         if (callbacks.onCaseLaunch) callbacks.onCaseLaunch(action.caseId);
         break;
+      case "lockedCase":
+        if (callbacks.onLockedCasePreview) {
+          callbacks.onLockedCasePreview(action.caseId);
+        } else {
+          openReader({
+            tag: "LOCKED DOSSIER // IN DEVELOPMENT",
+            title: action.label || "Upcoming Case",
+            subtitle: "Scheduled for release",
+            body: [action.hint || "This investigation dossier is currently under development and locked for play."],
+            footer: "Select Case 001, Case 002, or Case 003 in the plaza to investigate.",
+            accent: "#94a3b8",
+            corner: "AETHER BUREAU ARCHIVE"
+          });
+        }
+        break;
+      case "briefing":
+        if (callbacks.onOpenBriefing) callbacks.onOpenBriefing(activeCaseId);
+        break;
       case "dossier":
-        if (callbacks.onOpenStage) callbacks.onOpenStage(activeCaseId, currentMode);
+        if (callbacks.onToggleNotebook) callbacks.onToggleNotebook(activeCaseId);
+        else if (callbacks.onOpenStage) callbacks.onOpenStage(activeCaseId, currentMode);
         break;
       case "intakeHint":
         openIntakeHint();
@@ -1325,24 +1670,24 @@
 
   function openIntakeHint() {
     const cat = catalogFor(activeCaseId);
-    const evidence = (cat && cat.evidences) || [];
+    const evidence = ((cat && cat.evidences) || []).filter((ev) => !ev.room || ev.room === "newsroom");
     const nextIndex = evidence.findIndex((ev) => !collected[activeCaseId].has(ev.id));
     if (nextIndex === -1) {
-      toast("ALL INTAKE EXHIBITS ARE LOGGED // THE FORENSIC LAB IS UNLOCKED.", false);
+      toast("ALL INTAKE EXHIBITS DISCOVERED // PROCEED THROUGH THE FORENSIC LAB DOOR.", false);
       return;
     }
 
     intakeSearchStarted.add(activeCaseId);
     const ev = evidence[nextIndex];
     openReader({
-      tag: (cat.code || metaFor(activeCaseId).code) + " // INTAKE SEARCH SYSTEM",
-      title: "Search Lead " + String(nextIndex + 1).padStart(2, "0") + " // " + ev.name,
-      subtitle: "Desk terminal location note",
+      tag: (cat.code || metaFor(activeCaseId).code) + " // ENVIRONMENTAL LEAD",
+      title: "Search Hint " + String(nextIndex + 1).padStart(2, "0"),
+      subtitle: "Newsroom desk & archive terminal",
       body: [
-        intakeSearchHints[nextIndex] || "Search the workstations and archive storage around the newsroom.",
-        "Approach the item and press E to inspect and log the full evidence record."
+        ev.hint || intakeSearchHints[nextIndex] || "Search the workstations and archive terminals around this room.",
+        "Walk up to the physical object and press E to inspect and assess it."
       ],
-      footer: "The next search lead is ready. Return to the room and investigate.",
+      footer: "Hint logged. Explore the room to locate the exhibit.",
       accent: accentCss(),
       corner: "FIELD SEARCH SYSTEM"
     });
@@ -1350,37 +1695,56 @@
   }
 
   // -----------------------------------------------------------------------
-  // READER CONTENT
+  // READER & INTERACTION DISPATCH
   // -----------------------------------------------------------------------
   function openEvidence(ev, fromLab) {
     if (!ev) return;
+    collectEvidence(ev);
+    if (callbacks.onInspectEvidence) {
+      callbacks.onInspectEvidence(activeCaseId, fromLab ? "lab" : "newsroom", ev);
+      return;
+    }
     const cat = catalogFor(activeCaseId);
     const code = (cat && cat.code) || metaFor(activeCaseId).code;
     const body = [];
-    if (fromLab) {
-      body.push(ev.labFinding || "No laboratory finding recorded.");
-      body.push("EXHIBIT // " + ev.name);
-      body.push(ev.summary || "");
-    } else {
-      body.push(ev.summary || "");
-      const details = ev.detailLines || [];
-      details.forEach((line) => body.push("• " + line));
-    }
+    body.push(ev.summary || "");
+    const details = ev.detailLines || [];
+    details.forEach((line) => body.push("• " + line));
     openReader({
       tag: code + " // " + (fromLab ? "FORENSIC LAB" : ev.zone || "EXHIBIT"),
       title: ev.name,
-      subtitle: fromLab ? "Scanner result and provenance boundary" : "Intake exhibit",
+      subtitle: fromLab ? "Forensic record" : "Intake exhibit",
       body: body,
-      footer: fromLab ? "Cross-check this reading against the original intake artifact." : ev.labFinding,
+      footer: "Inspect and assess this record.",
       accent: accentCss(),
       quoteFirst: true,
       corner: fromLab ? "LABORATORY RECORD" : "INTAKE RECORD"
     });
-    collectEvidence(ev);
   }
 
   function openWitness(witness) {
     if (!witness) return;
+    const booth = witness.v3dBooth;
+    if (booth) {
+      savedCameraState = {
+        x: player.pos.x,
+        z: player.pos.z,
+        yaw: player.yaw,
+        pitch: player.pitch
+      };
+      activeInterviewWitnessId = witness.id;
+      cameraTransition = {
+        x: booth.x,
+        z: booth.z + 2.45,
+        yaw: 0,
+        pitch: -0.06,
+        yOffset: -0.18
+      };
+    }
+    if (callbacks.onStartWitnessInterview) {
+      callbacks.onStartWitnessInterview(activeCaseId, witness.id);
+      return;
+    }
     const cat = catalogFor(activeCaseId);
     const code = (cat && cat.code) || metaFor(activeCaseId).code;
     openReader({
@@ -1399,8 +1763,27 @@
     });
   }
 
+  function endWitnessInterview() {
+    activeInterviewWitnessId = null;
+    witnessSpeakingUntil = 0;
+    if (savedCameraState) {
+      cameraTransition = {
+        x: savedCameraState.x,
+        z: savedCameraState.z,
+        yaw: savedCameraState.yaw,
+        pitch: savedCameraState.pitch,
+        yOffset: 0
+      };
+      savedCameraState = null;
+    }
+  }
+
   function openAiClaim(claim) {
     if (!claim) return;
+    if (callbacks.onInspectAiClaim) {
+      callbacks.onInspectAiClaim(activeCaseId, claim);
+      return;
+    }
     const cat = catalogFor(activeCaseId);
     const code = (cat && cat.code) || metaFor(activeCaseId).code;
     openReader({
@@ -1408,13 +1791,17 @@
       title: claim.title,
       subtitle: claim.confidence,
       body: ["AUDIT NOTE // " + (claim.caveat || "")],
-      footer: "CLASSIFICATION // " + (claim.ruling || "UNVERIFIED"),
+      footer: "STATUS // AWAITING AUDIT",
       accent: accentCss(),
       corner: "AI OUTPUT UNDER AUDIT"
     });
   }
 
   function openVerdict() {
+    if (callbacks.onOpenVerdict) {
+      callbacks.onOpenVerdict(activeCaseId);
+      return;
+    }
     const cat = catalogFor(activeCaseId);
     if (!cat || !cat.verdict) {
       toast("No verdict synced for this case yet.", true);
@@ -1423,13 +1810,13 @@
     const v = cat.verdict;
     openReader({
       tag: cat.code + " // FINAL VERDICT",
-      title: v.headline,
+      title: "Your evidence-based ruling",
       subtitle: cat.objective,
-      body: [v.summary].concat((v.findings || []).map((f) => "• " + f)),
-      footer: "Use CASE FILE to enter your own rulings and view the AIR assessment.",
+      body: ["Review your recorded assessments and submit your final verdict at the Verdict Console."],
+      footer: "Approach the Verdict Console and press E.",
       accent: accentCss(),
       quoteFirst: true,
-      corner: "EVIDENCE-BOUND CONCLUSION"
+      corner: "VERDICT CHAMBER"
     });
   }
 
@@ -1437,25 +1824,25 @@
     if (!ev || !ev.id) return;
     const set = collected[activeCaseId];
     if (set.has(ev.id)) {
+      if (callbacks.onEvidenceCollected) {
+        try {
+          callbacks.onEvidenceCollected(ev, true);
+        } catch (_) {}
+      }
       updateHud();
       return;
     }
     set.add(ev.id);
     saveWorldProgress();
+    interactionSound("collect");
     if (callbacks.onEvidenceCollected) {
       try {
-        callbacks.onEvidenceCollected(ev);
+        callbacks.onEvidenceCollected(ev, false);
       } catch (err) {
         console.warn("[Veritasium3D] evidence sync failed:", err);
       }
     }
-    const cat = catalogFor(activeCaseId);
-    const total = (cat && cat.evidences ? cat.evidences.length : 0);
-    if (total && set.size >= total) {
-      toast("ALL EXHIBITS LOGGED // proceed to the Forensic Lab", false);
-    } else {
-      toast("EXHIBIT LOGGED // " + ev.name, false);
-    }
+    refreshRoomStationMarkers(activeCaseId, currentMode);
     updateHud();
   }
 
@@ -1470,11 +1857,6 @@
     try {
       nodes = document.querySelectorAll(selector);
     } catch (_) {
-      console.error("[Veritasium3D] Invalid evidence button selector for", key, selector);
-      return;
-    }
-    if (!nodes.length) {
-      console.error("[Veritasium3D] No evidence controls found for", key, selector);
       return;
     }
     const synced = new Set();
@@ -1485,7 +1867,6 @@
         synced.add(ev.id);
       }
     });
-    collected[key].clear();
     const saved = readWorldProgress();
     if (saved && saved.evidence && saved.evidence[key]) {
       saved.evidence[key].forEach((id) => collected[key].add(id));
@@ -1503,21 +1884,30 @@
     });
   }
 
-  function showRoom(room) {
+  function showRoom(room, fromStage) {
     if (!room) return;
     hideAllRooms();
     room.root.visible = true;
     activeRoom = room;
+    activeRoomAnimated = room.animated || [];
     hitMeshes = room.hitMeshes || [];
-    player.pos.set(room.spawn.x, EYE, room.spawn.z);
-    player.yaw = room.spawn.yaw;
+    cameraTransition = null;
+    activeInterviewWitnessId = null;
+    savedCameraState = null;
+
+    let spawn = room.spawn;
+    if (fromStage && room.entrySpawns && room.entrySpawns[fromStage]) {
+      spawn = room.entrySpawns[fromStage];
+    }
+    player.pos.set(spawn.x, EYE, spawn.z);
+    player.yaw = spawn.yaw;
     player.pitch = 0;
     player.bob = 0;
     closeReader();
     setPrompt(null);
   }
 
-  function setRoom(roomKey, message, caseId) {
+  function setRoom(roomKey, message, caseId, fromStage) {
     let key = caseId == null ? activeCaseId : normKey(caseId);
     let mode = String(roomKey == null ? "hub" : roomKey).toLowerCase();
     if (mode === "intake") mode = "newsroom";
@@ -1525,6 +1915,7 @@
     if (mode === "none") {
       hideAllRooms();
       activeRoom = null;
+      activeRoomAnimated = [];
       currentMode = "none";
       closeReader();
       return;
@@ -1535,7 +1926,7 @@
       currentCatalog = catalogFor(key);
       if (!hubRoom) hubRoom = buildHubWorld();
       currentMode = "hub";
-      showRoom(hubRoom);
+      showRoom(hubRoom, fromStage);
       refreshHubScreens();
       updateHud();
       if (message) toast(message);
@@ -1544,24 +1935,33 @@
 
     if (STAGES.every((s) => s.key !== mode)) mode = "newsroom";
 
+    syncCollectedFromDom(key);
+    if (callbacks.onSyncEvidenceState) {
+      try {
+        callbacks.onSyncEvidenceState(key, Array.from(collected[key]));
+      } catch (err) {
+        console.warn("[Veritasium3D] evidence state sync failed:", err);
+      }
+    }
+
     if (callbacks.canEnterStage && !callbacks.canEnterStage(key, mode)) {
-      toast("STAGE LOCKED // complete the previous room's assessment first.", true);
+      interactionSound("deny");
+      const lockMsg = callbacks.getStageLockReason
+        ? callbacks.getStageLockReason(key, mode)
+        : "STAGE LOCKED // complete the current room's required assessments first.";
+      toast(lockMsg, true);
       updateHud();
       return;
     }
 
-    syncCollectedFromDom(key);
-    if (mode === "lab" && !intakeComplete(key)) {
-      toast("INTAKE INCOMPLETE // review every exhibit before entering the Forensic Lab", true);
-      updateHud();
-      return;
-    }
     activeCaseId = key;
     currentCatalog = catalogFor(key);
     const room = ensureCaseRoom(key, mode);
     currentMode = mode;
-    showRoom(room);
+    showRoom(room, fromStage);
+    refreshRoomStationMarkers(key, mode);
     updateHud();
+    saveWorldProgress();
     if (message) toast(message);
   }
 
@@ -1648,12 +2048,15 @@
     updatePlayer(dt);
     updateFocus(dt);
 
-    for (let i = 0; i < animated.length; i += 1) {
+    for (let i = 0; i < globalAnimated.length; i += 1) {
       try {
-        animated[i](t, dt);
-      } catch (_) {
-        /* keep rendering */
-      }
+        globalAnimated[i](t, dt);
+      } catch (_) {}
+    }
+    for (let i = 0; i < activeRoomAnimated.length; i += 1) {
+      try {
+        activeRoomAnimated[i](t, dt);
+      } catch (_) {}
     }
 
     renderer.render(scene, camera);
@@ -1667,6 +2070,24 @@
       return readerOpen;
     },
     closeReader: closeReader,
+    updateReader: function (spec) {
+      if (!spec || !reader) return false;
+      activeReaderSpec = spec;
+      readerBodyPages = paginateReaderBody(spec.body);
+      readerPageIndex = 0;
+      drawReader(spec);
+      readerOpen = true;
+      reader.visible = true;
+      if (hud) hud.classList.add("is-reading");
+      return true;
+    },
+    setAssessmentLayout: function (enabled) {
+      readerLayoutScale = enabled ? 0.66 : 1;
+      if (reader) {
+        reader.position.x = enabled ? -1.15 : 0;
+        if (readerOpen) reader.scale.setScalar(readerLayoutScale);
+      }
+    },
     inspectEvidence: function (index, fromLab) {
       const cat = catalogFor(activeCaseId);
       const ev = cat && cat.evidences ? cat.evidences[index] : null;
@@ -1681,6 +2102,10 @@
       openWitness(witness);
       return true;
     },
+    endWitnessInterview: endWitnessInterview,
+    triggerWitnessSpeak: function (durationMs) {
+      witnessSpeakingUntil = performance.now() + (durationMs || 2600);
+    },
     inspectAiClaim: function (index) {
       const cat = catalogFor(activeCaseId);
       const claim = cat && cat.aiClaims ? cat.aiClaims[index] : null;
@@ -1692,15 +2117,62 @@
       openVerdict();
       return true;
     },
+    refreshHud: updateHud,
+    refreshHub: function () {
+      refreshHubScreens();
+    },
+    refreshRoomVisuals: function (caseId, stage) {
+      const key = normKey(caseId || activeCaseId);
+      refreshRoomStationMarkers(key, stage || currentMode);
+      updateHud();
+    },
+    restoreSavedEvidence: function (caseId, ids) {
+      const key = normKey(caseId);
+      collected[key].clear();
+      (ids || []).forEach((id) => collected[key].add(id));
+      refreshRoomStationMarkers(key, currentMode);
+      updateHud();
+    },
+    setPosition: function (x, z, yaw) {
+      if (Number.isFinite(x) && Number.isFinite(z) && !blocked(x, z)) {
+        player.pos.set(x, EYE, z);
+      }
+      if (Number.isFinite(yaw)) player.yaw = yaw;
+    },
     getState: function () {
       return {
         mode: currentMode,
         caseId: activeCaseId,
         collected: Array.from(collected[activeCaseId] || []),
+        labInspected: Array.from(labInspected[activeCaseId] || []),
+        labPinFound: labPinsFound.has(activeCaseId),
+        labVaultOpened: labVaultsOpened.has(activeCaseId),
         position: { x: Math.round(player.pos.x * 100) / 100, z: Math.round(player.pos.z * 100) / 100 },
         yaw: Math.round(player.yaw * 100) / 100,
         pointerLocked: pointerLocked
       };
+    },
+    submitLabVaultPin: function (caseId, pin) {
+      const key = normKey(caseId);
+      const vault = labVaultConfig[key];
+      if (!vault || !labPinsFound.has(key)) {
+        return { ok: false, message: "PIN clue not found. Inspect the lab whiteboard first." };
+      }
+      if (String(pin || "").trim() !== vault.pin) {
+        interactionSound("deny");
+        return { ok: false, message: "PIN REJECTED // check the whiteboard clue and try again." };
+      }
+      labVaultsOpened.add(key);
+      const visual = labVaultVisuals[key];
+      if (visual) {
+        visual.door.position.x = 0.9;
+        visual.drive.visible = true;
+        visual.setStatus(true);
+      }
+      interactionSound("door");
+      saveWorldProgress();
+      updateHud();
+      return { ok: true, message: "ACCESS GRANTED // secure case server unlocked. Retrieve the evidence." };
     },
     notify: function (message, warn) {
       toast(String(message || ""), !!warn);
@@ -1711,14 +2183,13 @@
     resetCaseProgress: function (caseId) {
       const key = normKey(caseId);
       collected[key].clear();
+      labInspected[key].clear();
       intakeSearchStarted.delete(key);
-      try {
-        const saved = readWorldProgress();
-        if (saved && saved.evidence) {
-          delete saved.evidence[key];
-          localStorage.setItem(SAVE_KEY, JSON.stringify(saved));
-        }
-      } catch (_) {}
+      labPinsFound.delete(key);
+      labVaultsOpened.delete(key);
+      if (labVaultVisuals[key]) labVaultVisuals[key].setStatus(false);
+      refreshRoomStationMarkers(key, currentMode);
+      saveWorldProgress();
       updateHud();
     },
     setControlsPaused: function (paused) {
@@ -1797,6 +2268,7 @@
 
     const hit = [];
     const colliders = [];
+    const roomAnimated = [];
     const meta = metaFor(activeCaseId);
 
     const asphalt = new THREE.Mesh(
@@ -1899,7 +2371,7 @@
 
     colliders.push({ x0: -3.1, x1: 3.1, z0: -4.6, z1: 1.6 });
 
-    animated.push((t) => {
+    roomAnimated.push((t) => {
       globe.rotation.y = t * 0.22;
       globe.rotation.x = Math.sin(t * 0.3) * 0.2;
       rings[0].rotation.z = t * 0.5;
@@ -2010,6 +2482,91 @@
       colliders.push({ x0: x - 2.1, x1: x + 2.1, z0: z - 1.2, z1: z + 1.2 });
     });
 
+    // Locked / Upcoming Case Beacons (Cases 004 & 005)
+    const lockedCases = [
+      {
+        id: "004",
+        code: "CASE 004",
+        title: "The Viral Numbers",
+        sector: "Data & Telemetry",
+        summary: "A chart showing a sudden spike in grid outages goes viral while underlying telemetry tells a quieter story.",
+        x: -11.4,
+        z: 7.4,
+        rot: 0.34
+      },
+      {
+        id: "005",
+        code: "CASE 005",
+        codeLabel: "CASE 005",
+        title: "The Impostor Expert",
+        sector: "Credentials & Citations",
+        summary: "An authoritative commentator cites fabricated lab findings to steer public debate on municipal sensors.",
+        x: 11.4,
+        z: 7.4,
+        rot: -0.34
+      }
+    ];
+    lockedCases.forEach((lc) => {
+      const kiosk = new THREE.Group();
+      kiosk.position.set(lc.x, 0, lc.z);
+      kiosk.rotation.y = lc.rot;
+      root.add(kiosk);
+
+      const plinth = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.55, 1.85, 0.36, 28),
+        std(0x101824, { metalness: 0.4, roughness: 0.5 })
+      );
+      plinth.position.y = 0.18;
+      kiosk.add(plinth);
+
+      const column = new THREE.Mesh(
+        new THREE.BoxGeometry(2.8, 1.9, 0.48),
+        std(0x0c131e, { metalness: 0.4, roughness: 0.5 })
+      );
+      column.position.set(0, 1.25, 0);
+      kiosk.add(column);
+
+      const lockTex = screenTexture({
+        tag: lc.code + " // LOCKED // COMING SOON",
+        title: lc.title,
+        lines: [lc.sector.toUpperCase(), "This dossier is currently under development."],
+        footer: "LOCKED // PRESS E TO PREVIEW DOSSIER",
+        accent: "#94a3b8",
+        width: 900,
+        height: 560,
+        titleSize: 40
+      });
+      const screen = new THREE.Mesh(
+        new THREE.PlaneGeometry(2.65, 1.72),
+        new THREE.MeshBasicMaterial({ map: lockTex })
+      );
+      screen.position.set(0, 1.48, 0.26);
+      kiosk.add(screen);
+
+      const frame = new THREE.Mesh(
+        new THREE.BoxGeometry(2.82, 1.88, 0.1),
+        emissive(0x64748b, 0.25)
+      );
+      frame.position.set(0, 1.48, 0.2);
+      kiosk.add(frame);
+
+      const hitPlane = new THREE.Mesh(
+        new THREE.PlaneGeometry(3.4, 2.8),
+        new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+      );
+      hitPlane.position.set(lc.x + Math.sin(lc.rot) * 0.5, 1.5, lc.z + Math.cos(lc.rot) * 0.5);
+      hitPlane.rotation.y = lc.rot;
+      hitPlane.userData.v3dAction = {
+        kind: "lockedCase",
+        caseId: lc.id,
+        label: lc.code + " (LOCKED)",
+        hint: "preview upcoming dossier"
+      };
+      root.add(hitPlane);
+      hit.push(hitPlane);
+      colliders.push({ x0: lc.x - 1.7, x1: lc.x + 1.7, z0: lc.z - 1.2, z1: lc.z + 1.2 });
+    });
+
     // Street lamps
     for (let i = 0; i < 10; i += 1) {
       const a = (i / 10) * Math.PI * 2 + 0.2;
@@ -2107,7 +2664,7 @@
       car.add(tail);
 
       root.add(car);
-      animated.push((t) => {
+      roomAnimated.push((t) => {
         const radius = 23.5;
         const speed = 0.16 + i * 0.035;
         const phase = (i / 5) * Math.PI * 2;
@@ -2128,7 +2685,7 @@
       const bar = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.03, 0.03), std(0x2b4a63));
       drone.add(bar);
       root.add(drone);
-      animated.push((t) => {
+      roomAnimated.push((t) => {
         const radius = 12 + i * 1.6;
         const a = t * (0.1 + i * 0.012) + i * 1.7;
         drone.position.set(Math.sin(a) * radius, 7 + Math.sin(t * 0.6 + i) * 1.4, Math.cos(a) * radius);
@@ -2164,6 +2721,7 @@
       root: root,
       hitMeshes: hit,
       colliders: colliders,
+      animated: roomAnimated,
       bounds: { minX: -44, maxX: 44, minZ: -44, maxZ: 44 },
       spawn: { x: 0, z: 15.6, yaw: 0 }
     };
@@ -2174,17 +2732,20 @@
     hubKiosks.forEach((entry) => {
       const meta = metaFor(entry.key);
       const cat = catalogs[entry.key];
-      const asset = (cat && cat.evidences ? cat.evidences.length : 0) + " EXHIBITS";
+      const completed = callbacks.isCaseCompleted && callbacks.isCaseCompleted(entry.key);
+      const asset = completed
+        ? "STATUS: COMPLETED // AIR SCORED"
+        : (cat && cat.evidences ? cat.evidences.length : 0) + " EXHIBITS";
       const tex = screenTexture({
-        tag: meta.code + " // CASE BEACON",
+        tag: meta.code + (completed ? " // COMPLETED" : " // CASE BEACON"),
         title: (cat && cat.title) || meta.title,
         lines: [
           meta.district.toUpperCase() + " // " + meta.sector.toUpperCase(),
           (cat && cat.objective) || "Enter this wing to audit its exhibits, witnesses, AI claims and verdict.",
           asset
         ],
-        footer: "LAUNCH CASE // PRESS E",
-        accent: (cat && cat.theme) || meta.color,
+        footer: completed ? "REPLAY OR REVIEW // PRESS E" : "LAUNCH CASE // PRESS E",
+        accent: completed ? "#5fd6a4" : ((cat && cat.theme) || meta.color),
         width: 1024,
         height: 640,
         titleSize: 46
@@ -2379,11 +2940,24 @@
     group.add(monitor);
 
     addBox(group, 1.35, 0.035, 0.3, 0, 0.82, 0.12, std(0x111b26, { metalness: 0.4 }));
+    addBox(group, 0.82, 0.035, 0.28, 0, 0.84, -0.08, std(0x202c38, { metalness: 0.35 }));
+    for (let i = 0; i < 3; i += 1) {
+      addBox(group, 0.68, 0.012, 0.018, 0, 0.864, -0.17 + i * 0.08, std(0x718096, { roughness: 0.55 }));
+    }
+    const mousePad = addBox(group, 0.42, 0.018, 0.34, 0.82, 0.83, -0.02, std(0x17232d, { roughness: 0.92 }));
+    mousePad.rotation.y = -0.08;
+    const mouse = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 8), std(0x9ca3af, { roughness: 0.42 }));
+    mouse.scale.set(0.72, 0.34, 1.05);
+    mouse.position.set(0.82, 0.87, -0.02);
+    group.add(mouse);
+
     const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.07, 0.16, 12), std(0x9ca3af, { roughness: 0.4 }));
     mug.position.set(1.15, 0.89, 0.25);
     group.add(mug);
 
     addBox(group, 0.6, 0.02, 0.42, -1.0, 0.82, 0.2, std(0xd8d2c0, { roughness: 0.9 }));
+    addBox(group, 0.54, 0.018, 0.36, -1.0, 0.842, 0.18, std(0xe8e3d8, { roughness: 0.92 }));
+    addBox(group, 0.16, 0.025, 0.12, -0.82, 0.864, 0.08, std(0xc69b48, { metalness: 0.25 }));
 
     const chairSeat = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.1, 0.56), std(0x0e1a26));
     chairSeat.position.set(0, 0.48, 1.3);
@@ -2446,23 +3020,39 @@
     return group;
   }
 
-  function addStageDoor(root, hit, side, label, hint, stage, accent, width, depth) {
-    const x = side === "left" ? -width / 2 + 0.07 : width / 2 - 0.07;
+  function addStageDoor(root, hit, side, label, hint, stage, accent, width, depth, roomAnimated, doorsList) {
+    const x = side === "left" ? -width / 2 + 0.08 : width / 2 - 0.08;
     const rotY = side === "left" ? Math.PI / 2 : -Math.PI / 2;
     const z = depth / 2 - 4.2;
     const colorCss = "#" + new THREE.Color(accent).getHexString();
 
-    const frame = addBox(root, 0.22, 2.95, 2.3, x + (side === "left" ? 0.06 : -0.06), 1.48, z, std(0x0a1724, { metalness: 0.5, roughness: 0.3 }));
-    frame.rotation.y = rotY;
+    const doorGroup = new THREE.Group();
+    doorGroup.position.set(x, 0, z);
+    doorGroup.rotation.y = rotY;
+    root.add(doorGroup);
 
-    const door = addBox(root, 0.12, 2.7, 1.9, x + (side === "left" ? 0.14 : -0.14), 1.35, z, std(0x102433, { metalness: 0.4, roughness: 0.45 }));
-    door.rotation.y = rotY;
+    // Local space: doorway faces +Z into the room, width along X, thickness along Z.
+    addBox(doorGroup, 2.52, 3.05, 0.22, 0, 1.525, 0.06, std(0x0a1724, { metalness: 0.55, roughness: 0.3 }));
+    addBox(doorGroup, 2.74, 0.2, 0.28, 0, 3.08, 0.08, std(0x0d1f30, { metalness: 0.6, roughness: 0.3 }));
 
-    const stripMat = emissive(accent, 1.3);
-    const stripA = addBox(root, 0.07, 2.75, 0.06, x + (side === "left" ? 0.2 : -0.2), 1.38, z - 0.98, stripMat);
-    const stripB = stripA.clone();
-    stripB.position.z = z + 0.98;
-    root.add(stripB);
+    // Sliding double door leaves flush inside the frame
+    const leftLeaf = addBox(doorGroup, 1.02, 2.74, 0.1, -0.52, 1.37, 0.08, std(0x112738, { metalness: 0.45, roughness: 0.4 }));
+    const rightLeaf = addBox(doorGroup, 1.02, 2.74, 0.1, 0.52, 1.37, 0.08, std(0x112738, { metalness: 0.45, roughness: 0.4 }));
+
+    // Floor threshold strip leading cleanly to the door
+    const threshold = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.3, 1.4),
+      new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.18, side: THREE.DoubleSide })
+    );
+    threshold.rotation.x = -Math.PI / 2;
+    threshold.position.set(0, 0.02, 0.85);
+    doorGroup.add(threshold);
+
+    // Vertical status light strips (emerald when unlocked, amber when locked)
+    const stripMat = emissive(accent, 1.2);
+    addBox(doorGroup, 0.07, 2.8, 0.08, -1.16, 1.4, 0.18, stripMat);
+    addBox(doorGroup, 0.07, 2.8, 0.08, 1.16, 1.4, 0.18, stripMat);
+    const headerLed = addBox(doorGroup, 2.2, 0.07, 0.08, 0, 2.9, 0.18, stripMat);
 
     const signTex = makeTexture(768, 220, (ctx, w, h) => {
       ctx.fillStyle = "#04101b";
@@ -2473,28 +3063,125 @@
       ctx.fillStyle = "#eef9ff";
       ctx.fillText(label.toUpperCase(), 40, 82);
       ctx.font = "400 25px Consolas, monospace";
-      ctx.fillStyle = "rgba(169,232,255,0.7)";
+      ctx.fillStyle = "rgba(169,232,255,0.75)";
       drawParagraph(ctx, hint, 40, 132, w - 80, 30, 2);
       ctx.fillStyle = colorCss;
       ctx.font = "600 20px Consolas, monospace";
       ctx.fillText("[ E ]  ENTER", 40, 192);
     });
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 0.6), new THREE.MeshBasicMaterial({ map: signTex }));
-    sign.position.set(x + (side === "left" ? 0.32 : -0.32), 2.95, z);
-    sign.rotation.y = rotY;
-    root.add(sign);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 0.63), new THREE.MeshBasicMaterial({ map: signTex }));
+    sign.position.set(0, 3.45, 0.16);
+    doorGroup.add(sign);
 
+    const hitX = x + (side === "left" ? 0.52 : -0.52);
     addHitPlane(
       root,
       hit,
-      x + (side === "left" ? 0.42 : -0.42),
+      hitX,
       1.5,
       z,
       rotY,
-      2.4,
-      3.0,
+      2.6,
+      3.1,
       { kind: "stage", stage: stage, label: label, hint: hint }
     );
+
+    const doorEntry = {
+      stage: stage,
+      x: x,
+      z: z,
+      leftLeaf: leftLeaf,
+      rightLeaf: rightLeaf,
+      stripMat: stripMat,
+      headerLed: headerLed,
+      threshold: threshold,
+      openAmount: 0
+    };
+    if (doorsList) doorsList.push(doorEntry);
+
+    if (roomAnimated) {
+      roomAnimated.push((t, dt) => {
+        const unlocked =
+          stage === "hub" ||
+          !callbacks.canEnterStage ||
+          callbacks.canEnterStage(activeCaseId, stage);
+        const col = unlocked ? 0x5fd6a4 : 0xf59e0b;
+        stripMat.color.setHex(col);
+        stripMat.emissive.setHex(col);
+        threshold.material.color.setHex(col);
+        const dist = Math.hypot(player.pos.x - x, player.pos.z - z);
+        const targetOpen = unlocked && dist < 4.6 ? 0.88 : 0;
+        doorEntry.openAmount += (targetOpen - doorEntry.openAmount) * Math.min(1, dt * 6);
+        leftLeaf.position.x = -0.52 - doorEntry.openAmount;
+        rightLeaf.position.x = 0.52 + doorEntry.openAmount;
+      });
+    }
+  }
+
+  function refreshRoomStationMarkers(key, stage) {
+    const rooms = caseRooms[key];
+    if (!rooms || !rooms[stage]) return;
+    const room = rooms[stage];
+    const assessedFn = callbacks.isItemAssessed;
+
+    if (room.stationMarkers && room.stationMarkers.length) {
+      room.stationMarkers.forEach((m) => {
+        const done = assessedFn
+          ? !!assessedFn(key, m.id, stage)
+          : collected[key].has(m.id);
+        const col = done ? 0x5fd6a4 : m.accent;
+        if (m.ring && m.ring.material) {
+          m.ring.material.color.setHex(col);
+          if (m.ring.material.emissive) m.ring.material.emissive.setHex(col);
+        }
+        if (m.beacon && m.beacon.material) {
+          m.beacon.material.color.setHex(col);
+          m.beacon.material.opacity = done ? 0.18 : 0.45;
+        }
+      });
+    }
+
+    if (stage === "ai" && room.aiClaimPanels && room.aiClaimPanels.length) {
+      room.aiClaimPanels.forEach((entry) => {
+        const auditedRuling = callbacks.getAiAuditedRuling
+          ? callbacks.getAiAuditedRuling(key, entry.claim.id)
+          : null;
+        const statusText = auditedRuling
+          ? "AUDITED // " + String(auditedRuling).toUpperCase()
+          : "STATUS // AWAITING HUMAN AUDIT (PRESS E)";
+        const tex = screenTexture({
+          tag: entry.claim.code || "AI STATEMENT",
+          title: entry.claim.title,
+          lines: [entry.claim.confidence || "", entry.claim.caveat || ""],
+          footer: statusText,
+          accent: auditedRuling ? "#5fd6a4" : entry.colorCss,
+          width: 1024,
+          height: 640,
+          titleSize: 34
+        });
+        if (entry.mesh.material.map) entry.mesh.material.map.dispose();
+        entry.mesh.material.map = tex;
+        entry.mesh.material.needsUpdate = true;
+      });
+    }
+
+    if (stage === "verdict" && room.verdictPanels && room.verdictPanels.length) {
+      const submitted = callbacks.isVerdictSubmitted ? !!callbacks.isVerdictSubmitted(key) : false;
+      room.verdictPanels.forEach((entry, i) => {
+        const tex = screenTexture({
+          tag: submitted ? "VERIFIED FINDING " + String(i + 1).padStart(2, "0") : "SEALED FINDING " + String(i + 1).padStart(2, "0"),
+          title: submitted ? entry.finding : "Submit your final verdict at the central console to unlock official findings.",
+          lines: [],
+          accent: submitted ? "#5fd6a4" : entry.colorCss,
+          width: 1024,
+          height: 360,
+          titleSize: submitted ? 34 : 26
+        });
+        if (entry.mesh.material.map) entry.mesh.material.map.dispose();
+        entry.mesh.material.map = tex;
+        entry.mesh.material.needsUpdate = true;
+      });
+    }
   }
 
   // -----------------------------------------------------------------------
@@ -2845,7 +3532,7 @@
     return terminal;
   }
 
-  function buildEvidenceStation(root, hit, colliders, x, z, ev, accent, labMode, facingYaw) {
+  function buildEvidenceStation(root, hit, colliders, x, z, ev, accent, labMode, facingYaw, roomAnimated, stationMarkers) {
     const cat = catalogFor(activeCaseId);
     const code = (cat && cat.code) || metaFor(activeCaseId).code;
     const kind = (ev && ev.kind) || "document";
@@ -2855,9 +3542,9 @@
     const frontZ = Math.cos(yaw);
 
     if (!labMode) {
-      const itemX = x + frontX * 0.58;
-      const itemZ = z + frontZ * 0.58;
-      const surfaceY = index === 3 ? 2.08 : 0.82;
+      const itemX = x + frontX * 0.52;
+      const itemZ = z + frontZ * 0.52;
+      const surfaceY = 0.82;
       const artifact = buildArtifact(kind, accent, ev);
       const nameLabel = artifact.children[artifact.children.length - 1];
       if (nameLabel) {
@@ -2866,27 +3553,60 @@
         if (nameLabel.material.map) nameLabel.material.map.dispose();
         nameLabel.material.dispose();
       }
-      artifact.position.set(itemX, surfaceY - 0.17, itemZ);
+      artifact.position.set(itemX, surfaceY - 0.16, itemZ);
       artifact.rotation.y = yaw;
-      artifact.scale.setScalar(index === 3 ? 0.3 : 0.36);
+      artifact.scale.setScalar(0.38);
       root.add(artifact);
 
       const folder = addBox(
         root,
-        0.92,
+        0.96,
         0.035,
-        0.66,
-        itemX - frontX * 0.12,
+        0.68,
+        itemX - frontX * 0.1,
         surfaceY + 0.015,
-        itemZ - frontZ * 0.12,
-        std(index === 3 ? 0x26323a : 0x786447, { roughness: 0.88 })
+        itemZ - frontZ * 0.1,
+        std(0x786447, { roughness: 0.88 })
       );
       folder.rotation.y = yaw;
-      addHitPlane(root, hit, itemX, surfaceY + 0.42, itemZ, yaw, 1.35, 1.05, {
+
+      // Subtle glowing status halo on the desk around the exhibit
+      const markerRing = new THREE.Mesh(
+        new THREE.TorusGeometry(0.55, 0.018, 6, 36),
+        emissive(accent, 1.1)
+      );
+      markerRing.rotation.x = Math.PI / 2;
+      markerRing.position.set(itemX, surfaceY + 0.04, itemZ);
+      root.add(markerRing);
+
+      const markerBeacon = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.06, 0.14, 0.8, 12, 1, true),
+        new THREE.MeshBasicMaterial({
+          color: accent,
+          transparent: true,
+          opacity: 0.35,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        })
+      );
+      markerBeacon.position.set(itemX, surfaceY + 0.44, itemZ);
+      root.add(markerBeacon);
+
+      if (stationMarkers) {
+        stationMarkers.push({ id: ev.id, ring: markerRing, beacon: markerBeacon, accent: accent });
+      }
+      if (roomAnimated) {
+        roomAnimated.push((t) => {
+          markerRing.rotation.z = t * 0.8 + index;
+        });
+      }
+
+      addHitPlane(root, hit, itemX + frontX * 0.12, surfaceY + 0.48, itemZ + frontZ * 0.12, yaw, 1.55, 1.25, {
         kind: "evidence",
         evidence: ev,
-        label: "SEARCH " + (ev.name || "EXHIBIT"),
-        hint: "inspect the evidence"
+        label: "INSPECT " + (ev.name || "EXHIBIT"),
+        hint: "examine & classify evidence"
       });
       return;
     }
@@ -2896,54 +3616,53 @@
 
     const artifact = buildArtifact(kind, accent, ev);
     artifact.position.set(0, 1.25, 0);
-    artifact.scale.setScalar(labMode ? 0.66 : 1);
+    artifact.scale.setScalar(0.66);
     pedestal.add(artifact);
 
-    if (labMode) {
-      const glass = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.86, 0.94, 1.55, 28, 1, true),
-        new THREE.MeshStandardMaterial({
-          color: accent,
-          transparent: true,
-          opacity: 0.14,
-          roughness: 0.12,
-          metalness: 0.2,
-          side: THREE.DoubleSide
-        })
-      );
-      glass.position.y = 1.95;
-      pedestal.add(glass);
+    const glass = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.86, 0.94, 1.55, 28, 1, true),
+      new THREE.MeshStandardMaterial({
+        color: accent,
+        transparent: true,
+        opacity: 0.14,
+        roughness: 0.12,
+        metalness: 0.2,
+        side: THREE.DoubleSide
+      })
+    );
+    glass.position.y = 1.95;
+    pedestal.add(glass);
 
-      const topRing = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.03, 8, 40), emissive(accent, 1.4));
-      topRing.position.y = 2.7;
-      topRing.rotation.x = Math.PI / 2;
-      pedestal.add(topRing);
+    const topRing = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.03, 8, 40), emissive(accent, 1.4));
+    topRing.position.y = 2.7;
+    topRing.rotation.x = Math.PI / 2;
+    pedestal.add(topRing);
 
-      const scanRing = new THREE.Mesh(
-        new THREE.TorusGeometry(0.88, 0.016, 6, 40),
-        new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.8 })
-      );
-      scanRing.position.y = 1.45;
-      scanRing.rotation.x = Math.PI / 2;
-      pedestal.add(scanRing);
+    const scanRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.88, 0.016, 6, 40),
+      new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.8 })
+    );
+    scanRing.position.y = 1.45;
+    scanRing.rotation.x = Math.PI / 2;
+    pedestal.add(scanRing);
 
-      animated.push((t) => {
+    if (stationMarkers) {
+      stationMarkers.push({ id: ev.id, ring: topRing, beacon: scanRing, accent: accent });
+    }
+    if (roomAnimated) {
+      roomAnimated.push((t) => {
         scanRing.position.y = 1.35 + (Math.sin(t * 1.5 + index) + 1) * 0.6;
         scanRing.material.opacity = 0.35 + (Math.sin(t * 2.4 + index) + 1) * 0.22;
         topRing.rotation.z = t * 0.6;
       });
     }
 
-    const tag = labMode ? code + " // LAB SCAN " + String(index + 1).padStart(2, "0") : (ev && ev.zone) || code + " // EXHIBIT";
-    const summaryLines = labMode
-      ? [ev.labFinding || "No finding recorded."]
-      : [ev.summary || "", "Open the reader for the full evidence detail."];
-
+    const tag = code + " // FORENSIC RECORD " + String(index + 1).padStart(2, "0");
     const panelTex = screenTexture({
       tag: tag,
       title: ev.name,
-      lines: summaryLines,
-      footer: labMode ? "Scanner result derived from the intake artifact." : ev.labFinding,
+      lines: [ev.summary || "Primary record awaiting forensic assessment."],
+      footer: "[ E ]  INSPECT RECORD & ASSESS",
       accent: "#" + new THREE.Color(accent).getHexString(),
       width: 1024,
       height: 640,
@@ -2988,10 +3707,10 @@
     root.add(glow);
 
     addHitPlane(root, hit, x + frontX * 0.98, 1.95, z + frontZ * 0.98, yaw, 3.3, 3.1, {
-      kind: labMode ? "lab" : "evidence",
+      kind: "lab",
       evidence: ev,
-      label: (labMode ? "SCAN " : "INSPECT ") + (ev.name || "EXHIBIT"),
-      hint: labMode ? "laboratory finding" : "full exhibit record"
+      label: "INSPECT " + (ev.name || "RECORD"),
+      hint: "examine & assess primary record"
     });
 
     addCollider(colliders, x, z, 2.4, 2.4, 0.18);
@@ -3001,6 +3720,9 @@
     const cat = catalogFor(key) || {};
     const meta = metaFor(key);
     const accent = (cat && cat.themeHex) || meta.hex;
+    const roomAnimated = [];
+    const stationMarkers = [];
+    const doorsList = [];
     const shell = buildRoomShell({
       width: 26,
       depth: 28,
@@ -3019,29 +3741,71 @@
     const hit = [];
     const colliders = shell.colliders;
 
-    const evs = (cat && cat.evidences) || [];
+    const evs = ((cat && cat.evidences) || []).filter((ev) => !ev.room || ev.room === "newsroom");
     const evidenceSpots = [
       { x: -10.4, z: -7.6, yaw: Math.PI / 2 },
       { x: 10.4, z: -7.6, yaw: -Math.PI / 2 },
       { x: -10.4, z: -1.2, yaw: Math.PI / 2 },
-      { x: 11.9, z: 4.6, yaw: -Math.PI / 2 },
-      { x: 10.4, z: -1.2, yaw: -Math.PI / 2 }
+      { x: 10.4, z: -1.2, yaw: -Math.PI / 2 },
+      { x: 0, z: -10.4, yaw: 0 }
     ];
 
-    // Editing bullpen along both side walls
+    // Editing bullpen along both side walls (kept clear of side doorways at z = 9.8)
     [-1, 1].forEach((side) => {
       for (let i = 0; i < 2; i += 1) {
         addDesk(root, colliders, side * (shell.width / 2 - 2.6), -7.6 + i * 6.4, accent, i + (side > 0 ? 2 : 0));
       }
       addCabinet(root, colliders, side * (shell.width / 2 - 1.1), 4.6, accent);
-      addPlant(root, colliders, side * (shell.width / 2 - 1.1), 9.4);
+      addPlant(root, colliders, side * (shell.width / 2 - 1.4), 12.2);
     });
 
+    // Archive review station at the rear gives the fifth intake exhibit its own search location.
+    addDesk(root, colliders, 0, -10.4, accent, 4);
+    [-1, 1].forEach((side) => {
+      const shelf = new THREE.Group();
+      shelf.position.set(side * 4.75, 0, -11.8);
+      root.add(shelf);
+      addBox(shelf, 2.35, 2.6, 0.62, 0, 1.3, 0, std(0x18232d, { metalness: 0.38, roughness: 0.62 }));
+      addBox(shelf, 2.2, 2.42, 0.04, 0, 1.3, -0.32, std(0x0d1822, { roughness: 0.82 }));
+      for (let row = 0; row < 4; row += 1) {
+        const shelfY = 0.36 + row * 0.58;
+        addBox(shelf, 2.28, 0.06, 0.68, 0, shelfY, 0, std(0x34404a, { metalness: 0.32 }));
+        for (let file = 0; file < 5; file += 1) {
+          const fileX = -0.86 + file * 0.42;
+          const fileColor = [0x536b78, 0x79684e, 0x405e56, 0x60546f, 0x73534d][(file + row) % 5];
+          addBox(shelf, 0.32, 0.42, 0.42, fileX, shelfY + 0.24, 0.02, std(fileColor, { roughness: 0.82 }));
+          addBox(shelf, 0.2, 0.035, 0.02, fileX, shelfY + 0.29, 0.24, std(0xd8d2c0, { roughness: 0.9 }));
+        }
+      }
+      addCollider(colliders, shelf.position.x, shelf.position.z, 2.45, 0.8, 0.2);
+    });
+
+    const archiveTex = screenTexture({
+      tag: "NEWSROOM ARCHIVE // LIVE INDEX",
+      title: "Intake records & source files",
+      lines: ["Recent submissions // evidence queue", "Verify each exhibit at its assigned workstation."],
+      footer: "ARCHIVE REVIEW // CASE " + ((cat && cat.code) || meta.code),
+      accent: "#" + new THREE.Color(accent).getHexString(),
+      width: 1024,
+      height: 520,
+      titleSize: 38
+    });
+    addBox(root, 7.3, 2.35, 0.12, 0, 3.2, -13.88, std(0x101c27, { metalness: 0.42, emissive: accent, emissiveIntensity: 0.05 }));
+    const archiveScreen = new THREE.Mesh(
+      new THREE.PlaneGeometry(7.05, 2.08),
+      new THREE.MeshBasicMaterial({ map: archiveTex })
+    );
+    archiveScreen.position.set(0, 3.2, -13.8);
+    root.add(archiveScreen);
     addWaterCooler(root, colliders, -shell.width / 2 + 1.1, 0.6);
 
     evs.forEach((ev, i) => {
-      const spot = evidenceSpots[i % evidenceSpots.length];
-      buildEvidenceStation(root, hit, colliders, spot.x, spot.z, ev, accent, false, spot.yaw);
+      const spot = evidenceSpots[i];
+      if (!spot) {
+        console.error("[Veritasium3D] No newsroom evidence location for " + (ev.name || ev.id || i));
+        return;
+      }
+      buildEvidenceStation(root, hit, colliders, spot.x, spot.z, ev, accent, false, spot.yaw, roomAnimated, stationMarkers);
     });
 
     // Central verification huddle table
@@ -3049,12 +3813,12 @@
       new THREE.CylinderGeometry(2.1, 2.2, 0.16, 40),
       std(0x26303a, { metalness: 0.35, roughness: 0.45 })
     );
-    table.position.set(0, 0.78, 2.4);
+    table.position.set(0, 0.78, 2.0);
     root.add(table);
     const tableLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.5, 0.78, 20), std(0x16232f));
-    tableLeg.position.set(0, 0.39, 2.4);
+    tableLeg.position.set(0, 0.39, 2.0);
     root.add(tableLeg);
-    addCollider(colliders, 0, 2.4, 4.0, 4.0, 0.25);
+    addCollider(colliders, 0, 2.0, 4.0, 4.0, 0.25);
 
     for (let i = 0; i < 4; i += 1) {
       const a = (i / 4) * Math.PI * 2 + 0.4;
@@ -3065,18 +3829,48 @@
       const back = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 0.09), std(0x16232f));
       back.position.set(0, 0.76, 0.28);
       chair.add(back);
-      chair.position.set(Math.sin(a) * 3.0, 0, 2.4 + Math.cos(a) * 3.0);
+      chair.position.set(Math.sin(a) * 3.0, 0, 2.0 + Math.cos(a) * 3.0);
       chair.rotation.y = -a;
       root.add(chair);
     }
 
-    // A wall of muted monitors in the bullpen
+    // Truth Bureau Briefing Desk & Optional Search Hint Terminal near front entrance
+    const colorCss = "#" + new THREE.Color(accent).getHexString();
+    const briefGroup = new THREE.Group();
+    briefGroup.position.set(-4.2, 0, 8.2);
+    root.add(briefGroup);
+    addBox(briefGroup, 1.8, 0.18, 1.2, 0, 0.72, 0, std(0x102536, { metalness: 0.48, roughness: 0.36 }));
+    addBox(briefGroup, 0.18, 0.62, 0.18, 0, 0.35, -0.2, std(0x1a2c39, { metalness: 0.55 }));
+    addBox(briefGroup, 1.55, 1.05, 0.1, 0, 1.58, -0.34, std(0x07121d, { metalness: 0.55, emissive: accent, emissiveIntensity: 0.08 }));
+    const briefTex = screenTexture({
+      tag: "TRUTH BUREAU // CASE BRIEFING",
+      title: (cat && cat.title) || meta.title,
+      lines: ["Review mission objectives & rules.", "Explore desks to discover exhibits."],
+      footer: "[ E ]  READ CASE BRIEFING",
+      accent: colorCss,
+      width: 900,
+      height: 600,
+      titleSize: 38
+    });
+    const briefScreen = new THREE.Mesh(new THREE.PlaneGeometry(1.42, 0.92), new THREE.MeshBasicMaterial({ map: briefTex }));
+    briefScreen.position.set(0, 1.58, -0.275);
+    briefGroup.add(briefScreen);
+    addHitPlane(root, hit, -4.2, 1.58, 8.85, 0, 1.65, 1.15, {
+      kind: "briefing",
+      label: "CASE BRIEFING",
+      hint: "review investigation objective"
+    });
+    addCollider(colliders, -4.2, 8.2, 1.9, 1.4, 0.2);
+
+    buildAssessmentTerminal(root, hit, colliders, 4.2, 8.2, accent, "Environmental search hints", "OPEN SEARCH LEAD");
+
+    // Wall monitors
     for (let i = 0; i < 3; i += 1) {
       const tvTex = screenTexture({
-        tag: "CIVIC FEED // RECORDED",
-        title: ["18:02 feed transition", "18:04 revised advisory", "Press review queue"][i],
-        lines: ["ARCHIVE MONITOR", "No live signal in intake"],
-        accent: "#" + new THREE.Color(accent).getHexString(),
+        tag: "CIVIC FEED // ARCHIVE",
+        title: ["Intake Desk Monitoring", "Bureau Verification Protocol", "Press & Archive Watch"][i],
+        lines: ["TRUTH BUREAU FEED", "Inspect physical records on desks"],
+        accent: colorCss,
         width: 640,
         height: 380,
         titleSize: 30
@@ -3085,13 +3879,11 @@
       tv.position.set(-5.8 + i * 5.8, 3.28, shell.depth / 2 - 0.08);
       tv.rotation.y = Math.PI;
       root.add(tv);
-      const tvFrame = addBox(root, 2.46, 1.5, 0.08, -5.8 + i * 5.8, 3.28, shell.depth / 2 - 0.14, std(0x08131e));
-      tvFrame.rotation.y = 0;
+      addBox(root, 2.46, 1.5, 0.08, -5.8 + i * 5.8, 3.28, shell.depth / 2 - 0.14, std(0x08131e));
     }
 
-    addStageDoor(root, hit, "left", "CITY HUB", "Return to Aether City", "hub", accent, shell.width, shell.depth);
-    addStageDoor(root, hit, "right", "FORENSIC LAB", "Scan exhibits for provenance", "lab", accent, shell.width, shell.depth);
-    buildAssessmentTerminal(root, hit, colliders, 0, 7.6, accent, "Find the hidden intake exhibits", "OPEN SEARCH LEAD");
+    addStageDoor(root, hit, "left", "CITY HUB", "Return to Aether City", "hub", accent, shell.width, shell.depth, roomAnimated, doorsList);
+    addStageDoor(root, hit, "right", "FORENSIC LAB", "Examine primary records", "lab", accent, shell.width, shell.depth, roomAnimated, doorsList);
 
     scene.add(root);
     root.visible = false;
@@ -3102,23 +3894,135 @@
       root: root,
       hitMeshes: hit,
       colliders: colliders,
+      animated: roomAnimated,
+      stationMarkers: stationMarkers,
+      doors: doorsList,
       bounds: {
         minX: -shell.width / 2 + 0.68,
         maxX: shell.width / 2 - 0.68,
         minZ: -shell.depth / 2 + 0.68,
         maxZ: shell.depth / 2 - 0.68
       },
-      spawn: { x: 0, z: shell.depth / 2 - 2.3, yaw: 0 }
+      spawn: { x: 0, z: shell.depth / 2 - 2.3, yaw: 0 },
+      entrySpawns: {
+        hub: { x: -9.6, z: 9.8, yaw: -Math.PI / 2 },
+        lab: { x: 9.6, z: 9.8, yaw: Math.PI / 2 }
+      }
     };
   }
 
   // -----------------------------------------------------------------------
   // FORENSIC LABORATORY
   // -----------------------------------------------------------------------
+  function buildLabServerVault(root, hit, colliders, key, evidence, accent, stationMarkers) {
+    const config = labVaultConfig[key];
+    if (!config || !evidence) return;
+
+    const vault = new THREE.Group();
+    vault.position.set(-4.45, 0, -6.9);
+    root.add(vault);
+    addBox(vault, 2.45, 3.35, 1.65, 0, 1.68, 0, std(0x101c27, { metalness: 0.62, roughness: 0.38 }));
+    addBox(vault, 2.22, 0.12, 1.48, 0, 3.42, 0, std(0x304355, { metalness: 0.72 }));
+    addBox(vault, 0.14, 3.35, 1.6, -1.18, 1.68, 0, std(0x273b4d, { metalness: 0.62 }));
+    const serverDoor = addBox(
+      vault,
+      2.12,
+      3.1,
+      0.12,
+      labVaultsOpened.has(key) ? 0.9 : 0,
+      1.68,
+      0.88,
+      std(0x1b2b39, { metalness: 0.66, roughness: 0.3 })
+    );
+    for (let i = 0; i < 6; i += 1) {
+      addBox(vault, 1.76, 0.035, 0.035, 0, 0.52 + i * 0.34, 0.96, std(0x526576, { metalness: 0.45 }));
+    }
+
+    const serverScreen = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.35, 0.62),
+      new THREE.MeshBasicMaterial({ map: null, toneMapped: false })
+    );
+    serverScreen.position.set(0, 2.64, 0.97);
+    vault.add(serverScreen);
+    addBox(vault, 0.62, 0.82, 0.1, 0.68, 1.68, 0.99, std(0x08131d, { metalness: 0.5 }));
+    const keypad = addBox(vault, 0.32, 0.38, 0.05, 0.68, 1.74, 1.06, emissive(0xd29b48, 1.15));
+    const dataDrive = new THREE.Group();
+    dataDrive.position.set(0, 1.68, 1.12);
+    dataDrive.visible = labVaultsOpened.has(key);
+    vault.add(dataDrive);
+    addBox(dataDrive, 0.82, 0.16, 0.68, 0, 0, 0, std(0x263b4a, { metalness: 0.76, roughness: 0.3 }));
+    addBox(dataDrive, 0.7, 0.04, 0.36, 0, 0.1, 0, emissive(accent, 0.8));
+
+    const setVaultStatus = (opened) => {
+      const texture = screenTexture({
+        tag: opened ? "ACCESS GRANTED" : config.serverTag,
+        title: opened ? config.unlockedTitle : "PIN REQUIRED",
+        lines: opened ? config.unlockedLines : ["LOCKED // AUTHORIZED REVIEW ONLY", "Find the PIN clue on the whiteboard"],
+        footer: opened ? "[ E ]  RETRIEVE EVIDENCE" : "PIN CLUE: WHITEBOARD",
+        accent: opened ? "#5fd6a4" : "#" + new THREE.Color(accent).getHexString(),
+        width: 640,
+        height: 360,
+        titleSize: 31
+      });
+      if (serverScreen.material.map) serverScreen.material.map.dispose();
+      serverScreen.material.map = texture;
+      serverScreen.material.needsUpdate = true;
+      keypad.material = emissive(opened ? 0x5fd6a4 : 0xd29b48, 1.15);
+      serverDoor.position.x = opened ? 0.9 : 0;
+      dataDrive.visible = opened;
+      if (vaultHit) {
+        vaultHit.userData.v3dAction.label = opened ? "RETRIEVE SERVER EVIDENCE" : "UNLOCK SECURE SERVER";
+        vaultHit.userData.v3dAction.hint = opened ? "retrieve the case evidence from the server" : "enter the PIN found on the whiteboard";
+      }
+    };
+
+    let vaultHit = null;
+    vaultHit = addHitPlane(root, hit, -4.45, 1.75, -5.9, 0, 2.3, 2.8, {
+      kind: "labVault",
+      evidence: evidence,
+      label: labVaultsOpened.has(key) ? "RETRIEVE SERVER EVIDENCE" : "UNLOCK SECURE SERVER",
+      hint: labVaultsOpened.has(key) ? "retrieve the case evidence from the server" : "enter the PIN found on the whiteboard"
+    });
+    addCollider(colliders, -4.45, -6.9, 2.55, 1.8, 0.2);
+    const vaultMarker = new THREE.Mesh(new THREE.TorusGeometry(1.42, 0.026, 6, 36), emissive(accent, 1.1));
+    vaultMarker.rotation.x = Math.PI / 2;
+    vaultMarker.position.set(-4.45, 0.12, -6.9);
+    root.add(vaultMarker);
+    stationMarkers.push({ id: evidence.id, ring: vaultMarker, beacon: vaultMarker, accent: accent });
+    labVaultVisuals[key] = { door: serverDoor, drive: dataDrive, setStatus: setVaultStatus };
+    setVaultStatus(labVaultsOpened.has(key));
+
+    addBox(root, 4.2, 2.5, 0.14, 0, 2.55, -11.22, std(0x293b43, { metalness: 0.52 }));
+    const boardTex = screenTexture({
+      tag: config.boardTag,
+      title: config.boardTitle,
+      lines: config.boardLines,
+      footer: config.boardFooter,
+      accent: "#" + new THREE.Color(accent).getHexString(),
+      width: 900,
+      height: 560,
+      titleSize: 34
+    });
+    const boardSurface = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.92, 2.22),
+      new THREE.MeshBasicMaterial({ map: boardTex })
+    );
+    boardSurface.position.set(0, 2.55, -11.13);
+    root.add(boardSurface);
+    addHitPlane(root, hit, 0, 2.55, -10.96, 0, 3.95, 2.25, {
+      kind: "labPinClue",
+      label: "READ SERVER PIN CLUE",
+      hint: "inspect the analyst's notes for the server PIN"
+    });
+  }
+
   function buildLab(key) {
     const cat = catalogFor(key) || {};
     const meta = metaFor(key);
     const accent = (cat && cat.themeHex) || meta.hex;
+    const roomAnimated = [];
+    const stationMarkers = [];
+    const doorsList = [];
     const shell = buildRoomShell({
       width: 20,
       depth: 23,
@@ -3136,20 +4040,79 @@
     const root = shell.root;
     const hit = [];
     const colliders = shell.colliders;
-    const evs = (cat && cat.evidences) || [];
-    const evidenceSpots = [
-      { x: -4.5, z: -8.5, yaw: Math.PI / 2 },
-      { x: 4.5, z: 6.0, yaw: -Math.PI / 2 },
-      { x: 0, z: -9.7, yaw: 0 },
-      { x: -4.5, z: 6.0, yaw: Math.PI / 2 },
-      { x: 4.5, z: -8.5, yaw: -Math.PI / 2 }
-    ];
-    evs.forEach((ev, i) => {
-      const spot = evidenceSpots[i % evidenceSpots.length];
-      buildEvidenceStation(root, hit, colliders, spot.x, spot.z, ev, accent, true, spot.yaw);
-    });
+    const evs = labEvidenceFor(key);
 
-    // Central scanning console
+    if (key === "case001") {
+      const versionOne = evs.find((ev) => ev.placement === "station");
+      if (versionOne) {
+        buildEvidenceStation(root, hit, colliders, -4.8, -0.5, versionOne, accent, true, Math.PI / 2, roomAnimated, stationMarkers);
+      }
+
+      const diskEvidence = evs.find((ev) => ev.placement === "disk");
+      if (diskEvidence) {
+        const diskGroup = new THREE.Group();
+        diskGroup.position.set(6.65, 0.96, -7.35);
+        root.add(diskGroup);
+        const diskMaterial = std(0x263645, { metalness: 0.78, roughness: 0.28 });
+        const diskRim = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.055, 32), diskMaterial);
+        diskRim.position.y = 0.04;
+        diskGroup.add(diskRim);
+        const diskLabel = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.29, 0.058, 32), std(0xd8d2bd, { metalness: 0.18, roughness: 0.68 }));
+        diskLabel.position.y = 0.04;
+        diskGroup.add(diskLabel);
+        const spindle = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.062, 20), std(0x8293a0, { metalness: 0.8, roughness: 0.25 }));
+        spindle.position.y = 0.04;
+        diskGroup.add(spindle);
+        const diskTag = new THREE.Mesh(
+          new THREE.PlaneGeometry(0.72, 0.22),
+          new THREE.MeshBasicMaterial({
+            map: screenTexture({
+              tag: "ARCHIVE MEDIA",
+              title: "AC-2026-0419 // V2",
+              lines: ["18:04 REVISION"],
+              accent: "#" + new THREE.Color(accent).getHexString(),
+              width: 512,
+              height: 220,
+              titleSize: 24
+            }),
+            transparent: true,
+            side: THREE.DoubleSide
+          })
+        );
+        diskTag.rotation.x = -Math.PI / 2;
+        diskTag.position.set(0, 0.075, 0);
+        diskGroup.add(diskTag);
+        const diskMarker = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.022, 6, 32), emissive(accent, 1.2));
+        diskMarker.rotation.x = Math.PI / 2;
+        diskMarker.position.y = 0.11;
+        diskGroup.add(diskMarker);
+        stationMarkers.push({ id: diskEvidence.id, ring: diskMarker, beacon: diskMarker, accent: accent });
+        addHitPlane(root, hit, 6.65, 1.34, -6.83, 0, 1.65, 1.25, {
+          kind: "lab",
+          evidence: diskEvidence,
+          label: "INSPECT REVISION DISK",
+          hint: "pick up the disk beside the analyst workstation"
+        });
+      }
+
+    } else {
+      const evidenceSpots = [
+        { x: 4.5, z: -7.8, yaw: -Math.PI / 2 },
+        { x: 4.5, z: -1.5, yaw: -Math.PI / 2 },
+        { x: 0, z: -1.5, yaw: 0 }
+      ];
+      evs.filter((ev) => ev.placement !== "server").forEach((ev, i) => {
+        const spot = evidenceSpots[i % evidenceSpots.length];
+        buildEvidenceStation(root, hit, colliders, spot.x, spot.z, ev, accent, true, spot.yaw, roomAnimated, stationMarkers);
+      });
+    }
+
+    const serverEvidence = evs.find((ev) => ev.placement === "server");
+    if (serverEvidence) {
+      buildLabServerVault(root, hit, colliders, key, serverEvidence, accent, stationMarkers);
+    }
+
+    // Central scanning & comparison console
     const consoleGroup = new THREE.Group();
     consoleGroup.position.set(0, 0, 1.2);
     root.add(consoleGroup);
@@ -3182,14 +4145,19 @@
     beam.position.y = 2.35;
     consoleGroup.add(beam);
 
+    const boardLabel = key === "case003" ? "VERSION A VS B // DIFF BENCH" : "CORRELATION CONSOLE";
     const holoTex = screenTexture({
-      tag: "SCAN COMPARISON",
-      title: "Provenance chain",
-      lines: ["Source / container / claim", "Classify only against records", "Confidence is not evidence"],
+      tag: "FORENSIC WORKBENCH",
+      title: boardLabel,
+      lines: [
+        key === "case003" ? "Compare Version A and Version B side by side." : "Cross-check and link verified records.",
+        "Press E to open workbench"
+      ],
+      footer: "[ E ]  OPEN LAB WORKBENCH",
       accent: "#" + new THREE.Color(accent).getHexString(),
       width: 900,
       height: 560,
-      titleSize: 44
+      titleSize: 40
     });
     const holo = new THREE.Mesh(
       new THREE.PlaneGeometry(2.25, 1.38),
@@ -3203,23 +4171,27 @@
     holoRing.position.y = 1.02;
     consoleGroup.add(holoRing);
 
-    animated.push((t) => {
+    roomAnimated.push((t) => {
       holoRing.rotation.z = t * 0.5;
       holo.position.y = 2.28 + Math.sin(t * 1.1) * 0.05;
       holo.rotation.y = Math.sin(t * 0.22) * 0.12;
       beam.material.opacity = 0.07 + (Math.sin(t * 1.6) + 1) * 0.025;
     });
 
-    addCollider(colliders, 0, 1.2, 4.2, 4.2, 0.3);
+    addCollider(colliders, 0, 1.2, 4.0, 4.0, 0.25);
+    addHitPlane(root, hit, 0, 2.0, 3.1, 0, 2.6, 2.2, {
+      kind: "labBoard",
+      label: key === "case003" ? "COMPARE NOTICE VERSIONS" : "FORENSIC CORRELATION BOARD",
+      hint: key === "case003" ? "side-by-side Version A vs B" : "connect verified records"
+    });
 
-    // Side benches, analyzers and racks
+    // Side benches, analyzers and racks (kept clear of side doors at z = 7.3!)
     [-1, 1].forEach((side) => {
       const benchX = side * (shell.width / 2 - 2.3);
       for (let i = 0; i < 2; i += 1) {
         addDesk(root, colliders, benchX, -7.4 + i * 6.8, accent, i + (side > 0 ? 2 : 0));
       }
 
-      // Microscope-style analyzer
       const scope = new THREE.Group();
       scope.position.set(side * (shell.width / 2 - 1.35), 0, 0.4);
       root.add(scope);
@@ -3231,9 +4203,9 @@
       scope.add(lens);
       addCollider(colliders, side * (shell.width / 2 - 1.35), 0.4, 1.2, 1.8, 0.2);
 
-      // Server rack
+      // Server rack moved to far front corners (z = 10.2), leaving z = 7.3 doorways completely unobstructed!
       const rack = new THREE.Group();
-      rack.position.set(side * (shell.width / 2 - 1.1), 0, 7.0);
+      rack.position.set(side * (shell.width / 2 - 1.1), 0, 10.2);
       root.add(rack);
       addBox(rack, 1.0, 2.2, 1.0, 0, 1.1, 0, std(0x0a1622, { metalness: 0.5 }));
       for (let i = 0; i < 8; i += 1) {
@@ -3242,11 +4214,11 @@
         led.position.set(-0.24, 0.35 + i * 0.2, 0.52);
         rack.add(led);
       }
-      addCollider(colliders, side * (shell.width / 2 - 1.1), 7.0, 1.2, 1.2, 0.2);
-      addPlant(root, colliders, side * (shell.width / 2 - 1.0), 10.6);
+      addCollider(colliders, side * (shell.width / 2 - 1.1), 10.2, 1.2, 1.2, 0.2);
+      addPlant(root, colliders, side * (shell.width / 2 - 3.0), 10.6);
     });
 
-    // Overhead examination rails distinguish the laboratory from the office wings.
+    // Overhead examination rails
     [-3.6, 3.6].forEach((x) => {
       addBox(root, 0.12, 0.12, 15.5, x, shell.height - 0.52, -0.3, std(0x203746, { metalness: 0.62 }));
       for (let i = 0; i < 3; i += 1) {
@@ -3255,9 +4227,8 @@
       }
     });
 
-    buildAssessmentTerminal(root, hit, colliders, 0, 6.3, accent, "Forensic assessment", "OPEN LAB ASSESSMENT");
-    addStageDoor(root, hit, "left", "EVIDENCE INTAKE", "Review the original exhibits", "newsroom", accent, shell.width, shell.depth);
-    addStageDoor(root, hit, "right", "WITNESS ROOM", "Take witness statements", "witness", accent, shell.width, shell.depth);
+    addStageDoor(root, hit, "left", "EVIDENCE INTAKE", "Return to Newsroom & Intake", "newsroom", accent, shell.width, shell.depth, roomAnimated, doorsList);
+    addStageDoor(root, hit, "right", "WITNESS ROOM", "Interview case witnesses", "witness", accent, shell.width, shell.depth, roomAnimated, doorsList);
 
     scene.add(root);
     root.visible = false;
@@ -3268,13 +4239,20 @@
       root: root,
       hitMeshes: hit,
       colliders: colliders,
+      animated: roomAnimated,
+      stationMarkers: stationMarkers,
+      doors: doorsList,
       bounds: {
         minX: -shell.width / 2 + 0.68,
         maxX: shell.width / 2 - 0.68,
         minZ: -shell.depth / 2 + 0.68,
         maxZ: shell.depth / 2 - 0.68
       },
-      spawn: { x: 0, z: shell.depth / 2 - 2.3, yaw: 0 }
+      spawn: { x: 0, z: shell.depth / 2 - 2.3, yaw: 0 },
+      entrySpawns: {
+        newsroom: { x: -6.8, z: 7.3, yaw: -Math.PI / 2 },
+        witness: { x: 6.8, z: 7.3, yaw: Math.PI / 2 }
+      }
     };
   }
 
@@ -3282,127 +4260,165 @@
   // -----------------------------------------------------------------------
   // WITNESS ROOM
   // -----------------------------------------------------------------------
-  function buildWitnessBooth(root, hit, colliders, x, z, witness, accent) {
+  function buildWitnessBooth(root, hit, colliders, x, z, witness, accent, index, roomAnimated, stationMarkers) {
     const cat = catalogFor(activeCaseId);
     const code = (cat && cat.code) || metaFor(activeCaseId).code;
     const colorCss = "#" + new THREE.Color(accent).getHexString();
     const group = new THREE.Group();
     group.position.set(x, 0, z);
     root.add(group);
+    witness.v3dBooth = { x: x, z: z };
 
     const dais = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.75, 1.95, 0.26, 36),
-      std(0x0b1a27, { metalness: 0.55, roughness: 0.35 })
+      new THREE.CylinderGeometry(1.9, 2.1, 0.16, 36),
+      std(0x0b1a27, { metalness: 0.45, roughness: 0.4 })
     );
-    dais.position.y = 0.13;
+    dais.position.y = 0.08;
     group.add(dais);
 
-    const table = addBox(group, 2.3, 0.1, 1.0, 0, 0.8, 0.1, std(0x1b2b38, { metalness: 0.4 }));
-    addBox(group, 0.14, 0.78, 0.7, -0.9, 0.4, 0.1, std(0x122130));
-    addBox(group, 0.14, 0.78, 0.7, 0.9, 0.4, 0.1, std(0x122130));
+    // Interview table between witness (z = -0.55) and investigator (z = +0.95)
+    addBox(group, 2.3, 0.09, 1.05, 0, 0.78, 0.15, std(0x283542, { metalness: 0.35, roughness: 0.5 }));
+    addBox(group, 0.14, 0.74, 0.75, -0.92, 0.39, 0.15, std(0x142230));
+    addBox(group, 0.14, 0.74, 0.75, 0.92, 0.39, 0.15, std(0x142230));
 
-    const chair = addBox(group, 0.62, 0.12, 0.62, 0, 0.5, 0.9, std(0x122130));
-    addBox(group, 0.62, 0.7, 0.1, 0, 0.86, 1.18, std(0x122130));
-
-    // Holographic witness bust
-    const bust = new THREE.Group();
-    bust.position.set(0, 1.55, 0.15);
-    group.add(bust);
-
-    const head = new THREE.Mesh(
-      new THREE.SphereGeometry(0.28, 20, 20),
-      new THREE.MeshStandardMaterial({
-        color: accent,
-        emissive: accent,
-        emissiveIntensity: 0.6,
-        transparent: true,
-        opacity: 0.55,
-        roughness: 0.3
-      })
+    // Desk recorder / microphone unit
+    addBox(group, 0.28, 0.05, 0.2, -0.35, 0.85, 0.22, std(0x0d1824, { metalness: 0.6 }));
+    const micRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.11, 0.015, 6, 24),
+      emissive(accent, 1.3)
     );
-    head.position.y = 0.55;
-    bust.add(head);
+    micRing.rotation.x = Math.PI / 2;
+    micRing.position.set(-0.35, 0.88, 0.22);
+    group.add(micRing);
 
-    const shoulders = new THREE.Mesh(
-      new THREE.SphereGeometry(0.5, 20, 16, 0, Math.PI * 2, 0, Math.PI / 2),
-      new THREE.MeshStandardMaterial({
-        color: accent,
-        emissive: accent,
-        emissiveIntensity: 0.45,
-        transparent: true,
-        opacity: 0.38,
-        roughness: 0.4,
-        side: THREE.DoubleSide
-      })
-    );
-    shoulders.position.y = 0.02;
-    shoulders.scale.set(1.25, 0.9, 0.7);
-    bust.add(shoulders);
+    // Witness chair (behind table, facing +Z toward investigator)
+    addBox(group, 0.6, 0.1, 0.56, 0, 0.48, -0.55, std(0x13202e));
+    addBox(group, 0.6, 0.68, 0.09, 0, 0.84, -0.82, std(0x13202e));
 
-    const bustRing = new THREE.Mesh(new THREE.TorusGeometry(0.65, 0.012, 6, 48), emissive(accent, 1.4));
-    bustRing.rotation.x = Math.PI / 2;
-    bustRing.position.y = 0.06;
-    bust.add(bustRing);
+    // Investigator chair (front side of table)
+    addBox(group, 0.56, 0.09, 0.52, 0, 0.46, 1.05, std(0x101c28));
+    addBox(group, 0.56, 0.6, 0.08, 0, 0.78, 1.3, std(0x101c28));
 
-    const scanBeam = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.7, 0.9, 2.0, 24, 1, true),
-      new THREE.MeshBasicMaterial({
-        color: accent,
-        transparent: true,
-        opacity: 0.07,
-        side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false
-      })
-    );
-    scanBeam.position.y = 0.5;
-    bust.add(scanBeam);
+    // Seated 3D human witness character
+    const alt = index % 2 === 1;
+    const skinMat = std(alt ? 0xc89878 : 0xd9b092, { roughness: 0.65, metalness: 0.05 });
+    const jacketMat = std(alt ? 0x264b5c : 0x1e354d, { roughness: 0.72, metalness: 0.1 });
+    const shirtMat = std(0xdce8f2, { roughness: 0.8 });
+    const hairMat = std(alt ? 0x1f1916 : 0x2c241f, { roughness: 0.85 });
 
-    const scanLine = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.5, 0.035),
-      new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending, depthWrite: false })
-    );
-    scanLine.rotation.x = -Math.PI / 2;
-    scanLine.position.y = 0.1;
-    bust.add(scanLine);
+    const character = new THREE.Group();
+    character.position.set(0, 0.52, -0.52);
+    group.add(character);
 
-    animated.push((t) => {
-      head.position.y = 0.55 + Math.sin(t * 1.4 + x) * 0.02;
-      bustRing.rotation.z = t * 0.5;
-      scanLine.position.y = 0.15 + (Math.sin(t * 1.6 + x) + 1) * 0.45;
-      scanBeam.material.opacity = 0.05 + (Math.sin(t * 1.2) + 1) * 0.025;
+    // Seated hips & thighs
+    addBox(character, 0.44, 0.16, 0.36, 0, 0.06, 0.14, std(0x18222d, { roughness: 0.8 }));
+    // Torso (animated slight breathing)
+    const torso = new THREE.Group();
+    torso.position.set(0, 0.14, 0);
+    character.add(torso);
+    addBox(torso, 0.46, 0.52, 0.24, 0, 0.26, 0, jacketMat);
+    addBox(torso, 0.16, 0.38, 0.25, 0, 0.31, 0.01, shirtMat);
+
+    // Forearms resting toward table
+    [-1, 1].forEach((side) => {
+      const upperArm = addBox(torso, 0.11, 0.28, 0.11, side * 0.28, 0.34, 0.05, jacketMat);
+      upperArm.rotation.x = -0.35;
+      const foreArm = addBox(torso, 0.1, 0.09, 0.3, side * 0.24, 0.24, 0.24, jacketMat);
+      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 10), skinMat);
+      hand.position.set(side * 0.22, 0.24, 0.42);
+      torso.add(hand);
     });
 
-    // Dossier panel behind the booth
+    // Neck & Head (animated idle + speaking nod)
+    addBox(torso, 0.11, 0.1, 0.11, 0, 0.56, 0.01, skinMat);
+    const headPivot = new THREE.Group();
+    headPivot.position.set(0, 0.62, 0.02);
+    torso.add(headPivot);
+
+    const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.145, 20, 18), skinMat);
+    headMesh.position.y = 0.11;
+    headMesh.scale.set(0.92, 1.08, 0.96);
+    headPivot.add(headMesh);
+
+    const hairCap = new THREE.Mesh(
+      new THREE.SphereGeometry(0.152, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.58),
+      hairMat
+    );
+    hairCap.position.set(0, 0.125, -0.015);
+    hairCap.rotation.x = -0.18;
+    headPivot.add(hairCap);
+
+    // Eyes
+    [-0.046, 0.046].forEach((ex) => {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.016, 8, 8), std(0x111827, { roughness: 0.2 }));
+      eye.position.set(ex, 0.12, 0.125);
+      headPivot.add(eye);
+    });
+
+    const speakLight = new THREE.Mesh(
+      new THREE.SphereGeometry(0.032, 10, 10),
+      emissive(accent, 0.4)
+    );
+    speakLight.position.set(-0.35, 0.92, 0.22);
+    group.add(speakLight);
+
+    if (stationMarkers) {
+      stationMarkers.push({ id: witness.id, ring: micRing, beacon: null, accent: accent });
+    }
+    if (roomAnimated) {
+      roomAnimated.push((t) => {
+        const isInterviewing = activeInterviewWitnessId === witness.id;
+        const isSpeaking = isInterviewing && performance.now() < witnessSpeakingUntil;
+        torso.scale.y = 1 + Math.sin(t * 2.1 + index) * 0.012;
+        if (isSpeaking) {
+          headPivot.rotation.x = Math.sin(t * 9.0) * 0.065;
+          headPivot.rotation.y = Math.sin(t * 3.2) * 0.08;
+          speakLight.material.emissiveIntensity = 1.6 + Math.sin(t * 14) * 0.8;
+        } else if (isInterviewing) {
+          headPivot.rotation.x = Math.sin(t * 1.4) * 0.025;
+          headPivot.rotation.y = Math.sin(t * 0.8) * 0.05;
+          speakLight.material.emissiveIntensity = 0.8;
+        } else {
+          headPivot.rotation.x = Math.sin(t * 1.1 + index) * 0.02;
+          headPivot.rotation.y = Math.sin(t * 0.6 + index * 2) * 0.14;
+          speakLight.material.emissiveIntensity = 0.25;
+        }
+      });
+    }
+
+    // Wall dossier nameplate behind booth (shows identity & role, NOT pre-printed answers)
     const panelTex = screenTexture({
       tag: code + " // WITNESS " + (witness.tag || ""),
       title: witness.name,
-      lines: [witness.role || "", witness.keyStatement || ""],
-      footer: "BOUNDARY // " + (witness.boundary || ""),
+      lines: [witness.role || "", witness.context || ""],
+      footer: "[ E ]  SIT & CONDUCT INTERVIEW",
       accent: colorCss,
       width: 1024,
-      height: 700,
-      titleSize: 42
+      height: 540,
+      titleSize: 44
     });
-    addBox(root, 3.7, 2.25, 0.12, x, 2.95, z - 1.35, std(0x08141f, { metalness: 0.4, emissive: accent, emissiveIntensity: 0.06 }));
-    const panel = new THREE.Mesh(new THREE.PlaneGeometry(3.55, 2.1), new THREE.MeshBasicMaterial({ map: panelTex }));
-    panel.position.set(x, 2.95, z - 1.28);
+    addBox(root, 3.6, 1.9, 0.12, x, 2.85, z - 1.45, std(0x08141f, { metalness: 0.4, emissive: accent, emissiveIntensity: 0.06 }));
+    const panel = new THREE.Mesh(new THREE.PlaneGeometry(3.45, 1.76), new THREE.MeshBasicMaterial({ map: panelTex }));
+    panel.position.set(x, 2.85, z - 1.38);
     root.add(panel);
 
-    addHitPlane(root, hit, x, 2.0, z + 0.85, 0, 3.8, 3.1, {
+    addHitPlane(root, hit, x, 1.7, z + 0.9, 0, 3.6, 2.8, {
       kind: "witness",
       witness: witness,
       label: "INTERVIEW " + witness.name,
-      hint: "statement and boundary"
+      hint: witness.role || "conduct 3D interview"
     });
 
-    addCollider(colliders, x, z + 0.2, 3.2, 2.6, 0.3);
+    addCollider(colliders, x, z + 0.25, 2.9, 2.7, 0.25);
   }
 
   function buildWitnessRoom(key) {
     const cat = catalogFor(key) || {};
     const meta = metaFor(key);
     const accent = (cat && cat.themeHex) || meta.hex;
+    const roomAnimated = [];
+    const stationMarkers = [];
+    const doorsList = [];
     const shell = buildRoomShell({
       width: 19,
       depth: 22,
@@ -3413,7 +4429,7 @@
       floorColor: "#101316",
       grid: false,
       lightColor: 0xffdca8,
-      lightIntensity: 0.34,
+      lightIntensity: 0.38,
       title: "WITNESS ROOM",
       subtitle: ((cat && cat.code) || meta.code) + " // TESTIMONY // BOUNDARIES // CORROBORATION"
     });
@@ -3436,7 +4452,7 @@
     mirror.position.set(0, 3.2, -shell.depth / 2 + 0.08);
     root.add(mirror);
 
-    const mirrorFrame = addBox(root, 7.9, 2.6, 0.12, 0, 3.2, -shell.depth / 2 + 0.03, std(0x0a1722, { metalness: 0.6 }));
+    addBox(root, 7.9, 2.6, 0.12, 0, 3.2, -shell.depth / 2 + 0.03, std(0x0a1722, { metalness: 0.6 }));
     const mirrorLabel = makeTexture(1024, 128, (ctx, w, h) => {
       ctx.fillStyle = "rgba(4,12,20,0.92)";
       ctx.fillRect(0, 0, w, h);
@@ -3457,7 +4473,7 @@
       addBox(root, 1.9, 1.15, 0.1, px, 1.9, shell.depth / 2 - 0.07, std(0x0c1924, { roughness: 0.95 }));
     }
     [-1, 1].forEach((side) => {
-      for (let i = 0; i < 5; i += 1) {
+      for (let i = 0; i < 4; i += 1) {
         addBox(
           root,
           0.1,
@@ -3475,18 +4491,18 @@
     }
 
     if (witnesses.length === 1) {
-      buildWitnessBooth(root, hit, colliders, 0, -3.4, witnesses[0], accent);
-    } else {
+      buildWitnessBooth(root, hit, colliders, 0, -3.4, witnesses[0], accent, 0, roomAnimated, stationMarkers);
+    } else if (witnesses.length >= 2) {
       witnesses.slice(0, 2).forEach((w, i) => {
-        buildWitnessBooth(root, hit, colliders, i === 0 ? -4.4 : 4.4, -3.4, w, accent);
+        buildWitnessBooth(root, hit, colliders, i === 0 ? -4.4 : 4.4, -3.4, w, accent, i, roomAnimated, stationMarkers);
       });
     }
 
     if (!witnesses.length) {
       const emptyTex = screenTexture({
-        tag: "WITNESS LINK",
-        title: "No witness dossiers synced",
-        lines: ["Open the case file to load witness records."],
+        tag: "WITNESS ROOM",
+        title: "No witnesses scheduled for this case",
+        lines: ["Proceed to the AI Analysis Centre when ready."],
         accent: "#" + new THREE.Color(accent).getHexString(),
         width: 900,
         height: 520
@@ -3498,14 +4514,42 @@
 
     // Interview table lamps
     [-4.4, 4.4].forEach((x) => {
-      const lamp = new THREE.PointLight(0xffe6b0, 0.55, 9);
+      const lamp = new THREE.PointLight(0xffe6b0, 0.65, 10);
       lamp.position.set(x, 3.9, -3.0);
       root.add(lamp);
     });
 
-    addStageDoor(root, hit, "left", "FORENSIC LAB", "Return to the scanner pods", "lab", accent, shell.width, shell.depth);
-    addStageDoor(root, hit, "right", "AI ANALYSIS CENTRE", "Audit machine claims", "ai", accent, shell.width, shell.depth);
-    buildAssessmentTerminal(root, hit, colliders, 0, 5.5, accent, "Witness assessment", "OPEN WITNESS ASSESSMENT");
+    // Testimony-Evidence Synthesis Board (for linking witness statements in Case 001 or reviewing logs in 002/003)
+    const boardGroup = new THREE.Group();
+    boardGroup.position.set(0, 0, 4.6);
+    root.add(boardGroup);
+    addBox(boardGroup, 1.8, 0.18, 1.2, 0, 0.72, 0, std(0x102536, { metalness: 0.48, roughness: 0.36 }));
+    addBox(boardGroup, 0.18, 0.62, 0.18, 0, 0.35, -0.2, std(0x1a2c39, { metalness: 0.55 }));
+    addBox(boardGroup, 1.55, 1.05, 0.1, 0, 1.58, -0.34, std(0x07121d, { metalness: 0.55, emissive: accent, emissiveIntensity: 0.08 }));
+    const boardTex = screenTexture({
+      tag: "WITNESS SYNTHESIS",
+      title: key === "case001" ? "Link Testimony & Records" : "Interview Log & Facts",
+      lines: [
+        key === "case001" ? "Connect witness statements to verified evidence." : "Review recorded witness facts and boundaries."
+      ],
+      footer: "[ E ]  OPEN SYNTHESIS BOARD",
+      accent: "#" + new THREE.Color(accent).getHexString(),
+      width: 900,
+      height: 600,
+      titleSize: 38
+    });
+    const boardScreen = new THREE.Mesh(new THREE.PlaneGeometry(1.42, 0.92), new THREE.MeshBasicMaterial({ map: boardTex }));
+    boardScreen.position.set(0, 1.58, -0.275);
+    boardGroup.add(boardScreen);
+    addHitPlane(root, hit, 0, 1.58, 5.25, 0, 1.65, 1.15, {
+      kind: "witnessBoard",
+      label: key === "case001" ? "SYNTHESIZE TESTIMONY LINKS" : "REVIEW WITNESS FACTS",
+      hint: "corroboration & limits"
+    });
+    addCollider(colliders, 0, 4.6, 1.9, 1.4, 0.2);
+
+    addStageDoor(root, hit, "left", "FORENSIC LAB", "Return to the Forensic Lab", "lab", accent, shell.width, shell.depth, roomAnimated, doorsList);
+    addStageDoor(root, hit, "right", "AI ANALYSIS CENTRE", "Audit machine claims", "ai", accent, shell.width, shell.depth, roomAnimated, doorsList);
 
     scene.add(root);
     root.visible = false;
@@ -3516,13 +4560,20 @@
       root: root,
       hitMeshes: hit,
       colliders: colliders,
+      animated: roomAnimated,
+      stationMarkers: stationMarkers,
+      doors: doorsList,
       bounds: {
         minX: -shell.width / 2 + 0.68,
         maxX: shell.width / 2 - 0.68,
         minZ: -shell.depth / 2 + 0.68,
         maxZ: shell.depth / 2 - 0.68
       },
-      spawn: { x: 0, z: shell.depth / 2 - 2.3, yaw: 0 }
+      spawn: { x: 0, z: shell.depth / 2 - 2.3, yaw: 0 },
+      entrySpawns: {
+        lab: { x: -6.4, z: 6.8, yaw: -Math.PI / 2 },
+        ai: { x: 6.4, z: 6.8, yaw: Math.PI / 2 }
+      }
     };
   }
 
@@ -3533,6 +4584,10 @@
     const cat = catalogFor(key) || {};
     const meta = metaFor(key);
     const accent = (cat && cat.themeHex) || meta.hex;
+    const roomAnimated = [];
+    const stationMarkers = [];
+    const aiClaimPanels = [];
+    const doorsList = [];
     const shell = buildRoomShell({
       width: 24,
       depth: 27,
@@ -3619,7 +4674,7 @@
 
     core.add(new THREE.PointLight(accent, 0.85, 20));
 
-    animated.push((t) => {
+    roomAnimated.push((t) => {
       brain.rotation.y = t * 0.24;
       brain.rotation.x = Math.sin(t * 0.3) * 0.25;
       inner.scale.setScalar(1 + Math.sin(t * 1.4) * 0.05);
@@ -3630,7 +4685,7 @@
 
     addCollider(colliders, 0, -1.6, 5.4, 5.4, 0.4);
 
-    // Claim pillars left and right
+    // Claim pillars left and right (NEVER show answer ruling before audit!)
     const slots = [
       { x: -6.3, z: -6.4, rot: Math.PI / 2 - 0.52 },
       { x: -6.3, z: 0.4, rot: Math.PI / 2 - 0.52 },
@@ -3642,15 +4697,15 @@
       const slot = slots[i];
       const colorCss = "#" + new THREE.Color(accent).getHexString();
 
-      const plinth = addBox(root, 1.5, 0.35, 1.5, slot.x, 0.18, slot.z, std(0x0a1826, { metalness: 0.5 }));
-      const column = addBox(root, 1.0, 3.0, 1.0, slot.x, 1.85, slot.z, std(0x0c1c2a, { metalness: 0.35 }));
+      addBox(root, 1.5, 0.35, 1.5, slot.x, 0.18, slot.z, std(0x0a1826, { metalness: 0.5 }));
+      addBox(root, 1.0, 3.0, 1.0, slot.x, 1.85, slot.z, std(0x0c1c2a, { metalness: 0.35 }));
       const crown = addBox(root, 1.2, 0.12, 1.2, slot.x, 3.4, slot.z, emissive(accent, 0.6));
 
       const tex = screenTexture({
         tag: claim.code || "AI STATEMENT",
         title: claim.title,
         lines: [claim.confidence || "", claim.caveat || ""],
-        footer: "CLASSIFICATION // " + (claim.ruling || "UNVERIFIED"),
+        footer: "STATUS // AWAITING HUMAN AUDIT (PRESS E)",
         accent: colorCss,
         width: 1024,
         height: 640,
@@ -3664,6 +4719,9 @@
       panel.position.set(slot.x + nx * 0.62, 2.15, slot.z + nz * 0.62);
       panel.rotation.y = slot.rot;
       root.add(panel);
+
+      aiClaimPanels.push({ claim: claim, mesh: panel, colorCss: colorCss });
+      stationMarkers.push({ id: claim.id, ring: crown, beacon: null, accent: accent });
 
       const panelFrame = addBox(root, 2.95, 1.9, 0.08, slot.x + nx * 0.56, 2.15, slot.z + nz * 0.56, std(0x081522));
       panelFrame.rotation.y = slot.rot;
@@ -3681,52 +4739,66 @@
           kind: "ai",
           claim: claim,
           label: "AUDIT " + (claim.code || "AI CLAIM"),
-          hint: claim.confidence || ""
+          hint: claim.confidence || "inspect & audit claim"
         }
       );
 
       addCollider(colliders, slot.x, slot.z, 1.7, 1.7, 0.2);
     });
 
-    if (!claims.length) {
-      const emptyTex = screenTexture({
-        tag: "AI LINK",
-        title: "No AI claims synced",
-        lines: ["Open the case file to load the audit statements."],
-        accent: "#" + new THREE.Color(accent).getHexString(),
-        width: 900,
-        height: 520
-      });
-      const empty = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 1.95), new THREE.MeshBasicMaterial({ map: emptyTex }));
-      empty.position.set(0, 3.2, -shell.depth / 2 + 0.1);
-      root.add(empty);
-    }
+    // AI Synthesis & Advisory Console (for reviewing overall AI synthesis in Case 002/003 or benchmark in Case 001)
+    const synthGroup = new THREE.Group();
+    synthGroup.position.set(0, 0, 7.6);
+    root.add(synthGroup);
+    addBox(synthGroup, 1.8, 0.18, 1.2, 0, 0.72, 0, std(0x102536, { metalness: 0.48, roughness: 0.36 }));
+    addBox(synthGroup, 0.18, 0.62, 0.18, 0, 0.35, -0.2, std(0x1a2c39, { metalness: 0.55 }));
+    addBox(synthGroup, 1.55, 1.05, 0.1, 0, 1.58, -0.34, std(0x07121d, { metalness: 0.55, emissive: accent, emissiveIntensity: 0.08 }));
+    const synthTex = screenTexture({
+      tag: "AI ASSISTANT // OVERVIEW",
+      title: key === "case001" ? "Claim Reconciliation" : "Assistant Case Synthesis",
+      lines: [
+        key === "case001" ? "Reconcile AI claims against verified evidence." : "Review AI synthesis & hypotheses before auditing pillars."
+      ],
+      footer: "[ E ]  OPEN AI SYNTHESIS CONSOLE",
+      accent: "#" + new THREE.Color(accent).getHexString(),
+      width: 900,
+      height: 600,
+      titleSize: 38
+    });
+    const synthScreen = new THREE.Mesh(new THREE.PlaneGeometry(1.42, 0.92), new THREE.MeshBasicMaterial({ map: synthTex }));
+    synthScreen.position.set(0, 1.58, -0.275);
+    synthGroup.add(synthScreen);
+    addHitPlane(root, hit, 0, 1.58, 8.25, 0, 1.65, 1.15, {
+      kind: "aiSynthesis",
+      label: key === "case001" ? "RECONCILE AI CLAIMS" : "REVIEW AI SYNTHESIS",
+      hint: "assistant overview & boundaries"
+    });
+    addCollider(colliders, 0, 7.6, 1.9, 1.4, 0.2);
 
-    // Data columns flanking the entry
+    // Data columns moved clear of doors (z = 3.8..6.6 vs doors at z = 9.3)
     [-1, 1].forEach((side) => {
       for (let i = 0; i < 3; i += 1) {
-        const col = addBox(
+        addBox(
           root,
           1.2,
           2.4 + i * 0.3,
           1.2,
           side * (shell.width / 2 - 1.4),
           0.2,
-          5.6 + i * 1.5,
+          3.6 + i * 1.5,
           std(0x0a1522, { metalness: 0.5 })
         );
         for (let j = 0; j < 5; j += 1) {
           const led = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.02), emissive(j % 2 ? accent : 0x5fd6a4, 1.4));
-          led.position.set(side * (shell.width / 2 - 1.4) - 0.4 + j * 0.2, 0.7, 5.6 + i * 1.5 + 0.61);
+          led.position.set(side * (shell.width / 2 - 1.4) - 0.4 + j * 0.2, 0.7, 3.6 + i * 1.5 + 0.61);
           root.add(led);
         }
-        addCollider(colliders, side * (shell.width / 2 - 1.4), 5.6 + i * 1.5, 1.5, 1.5, 0.2);
+        addCollider(colliders, side * (shell.width / 2 - 1.4), 3.6 + i * 1.5, 1.5, 1.5, 0.2);
       }
     });
 
-    addStageDoor(root, hit, "left", "WITNESS ROOM", "Review statements and boundaries", "witness", accent, shell.width, shell.depth);
-    addStageDoor(root, hit, "right", "VERDICT CHAMBER", "Deliver the evidence-bound conclusion", "verdict", accent, shell.width, shell.depth);
-    buildAssessmentTerminal(root, hit, colliders, 0, 8.0, accent, "AI claim audit", "OPEN AI ASSESSMENT");
+    addStageDoor(root, hit, "left", "WITNESS ROOM", "Return to Witness Room", "witness", accent, shell.width, shell.depth, roomAnimated, doorsList);
+    addStageDoor(root, hit, "right", "VERDICT CHAMBER", "Deliver your evidence-bound verdict", "verdict", accent, shell.width, shell.depth, roomAnimated, doorsList);
 
     scene.add(root);
     root.visible = false;
@@ -3737,13 +4809,21 @@
       root: root,
       hitMeshes: hit,
       colliders: colliders,
+      animated: roomAnimated,
+      stationMarkers: stationMarkers,
+      aiClaimPanels: aiClaimPanels,
+      doors: doorsList,
       bounds: {
         minX: -shell.width / 2 + 0.68,
         maxX: shell.width / 2 - 0.68,
         minZ: -shell.depth / 2 + 0.68,
         maxZ: shell.depth / 2 - 0.68
       },
-      spawn: { x: 0, z: shell.depth / 2 - 2.3, yaw: 0 }
+      spawn: { x: 0, z: shell.depth / 2 - 2.3, yaw: 0 },
+      entrySpawns: {
+        witness: { x: -8.6, z: 9.3, yaw: -Math.PI / 2 },
+        verdict: { x: 8.6, z: 9.3, yaw: Math.PI / 2 }
+      }
     };
   }
 
@@ -3755,6 +4835,9 @@
     const meta = metaFor(key);
     const accent = (cat && cat.themeHex) || meta.hex;
     const colorCss = "#" + new THREE.Color(accent).getHexString();
+    const roomAnimated = [];
+    const verdictPanels = [];
+    const doorsList = [];
     const shell = buildRoomShell({
       width: 27,
       depth: 24,
@@ -3799,10 +4882,10 @@
     tableGroup.add(sealRing);
 
     const holoTex = screenTexture({
-      tag: (cat && cat.code ? cat.code : "CASE") + " // VERDICT",
+      tag: (cat && cat.code ? cat.code : "CASE") + " // VERDICT CONSOLE",
       title: "Your evidence-based ruling",
-      lines: ["Review the case record before deciding.", "Classify each claim and explain your evidence."],
-      footer: "PRESS E // SUBMIT YOUR RULING",
+      lines: ["Review your recorded assessments.", "Submit your final verdict to reveal findings & AIR score."],
+      footer: "PRESS E // REVIEW & SUBMIT VERDICT",
       accent: colorCss,
       width: 1200,
       height: 700,
@@ -3833,7 +4916,7 @@
     beam.position.y = 1.7;
     tableGroup.add(beam);
 
-    animated.push((t) => {
+    roomAnimated.push((t) => {
       sealRing.rotation.z = t * 0.16;
       holo.position.y = 2.55 + Math.sin(t * 0.8) * 0.035;
       beam.material.opacity = 0.05 + (Math.sin(t * 1.2) + 1) * 0.02;
@@ -3843,11 +4926,11 @@
 
     addHitPlane(root, hit, 0, 2.0, 1.9, 0, 4.6, 3.2, {
       kind: "verdict",
-      label: "SUBMIT YOUR VERDICT",
-      hint: "classify claims and cite the evidence"
+      label: "OPEN VERDICT CONSOLE",
+      hint: "review assessments & submit final verdict"
     });
 
-    // Findings along the back wall, split left and right of the bench
+    // Findings along the back wall (SEALED until verdict is submitted!)
     const findings = (verdict && verdict.findings) || [];
     findings.slice(0, 4).forEach((finding, i) => {
       const side = i % 2 === 0 ? -1 : 1;
@@ -3855,22 +4938,23 @@
       const x = side * 6.2;
       const y = 2.4 + row * 1.35;
       const tex = screenTexture({
-        tag: "FINDING " + String(i + 1).padStart(2, "0"),
-        title: finding,
+        tag: "SEALED FINDING " + String(i + 1).padStart(2, "0"),
+        title: "Submit your final verdict at the central console to unlock official findings.",
         lines: [],
         accent: colorCss,
         width: 1024,
         height: 360,
-        titleSize: 34
+        titleSize: 26
       });
       const panel = new THREE.Mesh(new THREE.PlaneGeometry(3.9, 1.25), new THREE.MeshBasicMaterial({ map: tex }));
       panel.position.set(x, y, -shell.depth / 2 + 0.1);
       root.add(panel);
       addBox(root, 4.05, 1.4, 0.1, x, y, -shell.depth / 2 + 0.04, std(0x08131f));
+      verdictPanels.push({ mesh: panel, finding: finding, colorCss: colorCss });
     });
 
     // Judgment bench and civic seal
-    const bench = addBox(root, 10, 1.15, 1.4, 0, 0.58, -shell.depth / 2 + 1.4, std(0x1c2836, { metalness: 0.3, roughness: 0.5 }));
+    addBox(root, 10, 1.15, 1.4, 0, 0.58, -shell.depth / 2 + 1.4, std(0x1c2836, { metalness: 0.3, roughness: 0.5 }));
     addBox(root, 10.2, 0.12, 1.7, 0, 1.2, -shell.depth / 2 + 1.35, std(0x28394a, { metalness: 0.4 }));
     addCollider(colliders, 0, -shell.depth / 2 + 1.4, 10.4, 1.8, 0.25);
 
@@ -3881,7 +4965,7 @@
     sealStar.position.set(0, 2.9, -shell.depth / 2 + 0.1);
     root.add(sealStar);
 
-    // Tall colonnade and a continuous lintel give the verdict room a civic-hall silhouette.
+    // Tall colonnade
     [-1, 1].forEach((side) => {
       [-4.3, 3.8].forEach((z) => {
         const x = side * 11.1;
@@ -3911,13 +4995,13 @@
     // Gallery seating strips
     [-1, 1].forEach((side) => {
       for (let i = 0; i < 3; i += 1) {
-        const benchRow = addBox(root, 2.6, 0.42, 0.7, side * 7.6, 0.5, 2.4 + i * 1.6, std(0x14202c));
+        addBox(root, 2.6, 0.42, 0.7, side * 7.6, 0.5, 2.4 + i * 1.6, std(0x14202c));
         addBox(root, 2.6, 0.55, 0.12, side * 7.6, 0.9, 2.4 + i * 1.6 + 0.32, std(0x14202c));
       }
     });
 
-    addStageDoor(root, hit, "left", "AI ANALYSIS CENTRE", "Return to the claim audit", "ai", accent, shell.width, shell.depth);
-    addStageDoor(root, hit, "right", "CITY HUB", "Close the case and return to Aether City", "hub", accent, shell.width, shell.depth);
+    addStageDoor(root, hit, "left", "AI ANALYSIS CENTRE", "Return to the AI claim audit", "ai", accent, shell.width, shell.depth, roomAnimated, doorsList);
+    addStageDoor(root, hit, "right", "CITY HUB", "Return to Aether City Hub", "hub", accent, shell.width, shell.depth, roomAnimated, doorsList);
 
     scene.add(root);
     root.visible = false;
@@ -3928,13 +5012,20 @@
       root: root,
       hitMeshes: hit,
       colliders: colliders,
+      animated: roomAnimated,
+      verdictPanels: verdictPanels,
+      doors: doorsList,
       bounds: {
         minX: -shell.width / 2 + 0.68,
         maxX: shell.width / 2 - 0.68,
         minZ: -shell.depth / 2 + 0.68,
         maxZ: shell.depth / 2 - 0.68
       },
-      spawn: { x: 0, z: shell.depth / 2 - 2.3, yaw: 0 }
+      spawn: { x: 0, z: shell.depth / 2 - 2.3, yaw: 0 },
+      entrySpawns: {
+        ai: { x: -10.0, z: 7.8, yaw: -Math.PI / 2 },
+        hub: { x: 10.0, z: 7.8, yaw: Math.PI / 2 }
+      }
     };
   }
 
