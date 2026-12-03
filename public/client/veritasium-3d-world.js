@@ -195,11 +195,11 @@
   let audioMaster = null;
   let audioVolume = 0.35;
   const backgroundMusicTracks = [
-    "../assets/sounds/upbeat-lo-fi-chill-instrumental-music-royalty-free-195449.mp3",
     "../assets/sounds/berrydeep-80s-retro-wave-inspirational-643443.mp3",
     "../assets/sounds/sub_clair-suspense-628719.mp3",
     "../assets/sounds/sub_clair-suspense-documentary-642056.mp3",
-    "../assets/sounds/sub_clair-true-crime-629624.mp3"
+    "../assets/sounds/sub_clair-true-crime-629624.mp3",
+    "../assets/sounds/upbeat-lo-fi-chill-instrumental-music-royalty-free-195449.mp3"  
   ];
   let backgroundMusic = null;
   let backgroundMusicEnabled = false;
