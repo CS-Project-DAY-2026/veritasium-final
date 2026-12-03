@@ -1,162 +1,314 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" fill="none">
-  <title>Detailed city skyline at dusk</title>
-  <desc>A layered blue-hour city with glass towers, lit windows, rooftop details, and streets.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
   <defs>
-    <linearGradient id="far-building" x1="0" y1="0" x2="0" y2="1">
-      <stop stop-color="#234866" stop-opacity=".64"/>
-      <stop offset="1" stop-color="#0b1c2c" stop-opacity=".96"/>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#101d35"/>
+      <stop offset=".35" stop-color="#35465c"/>
+      <stop offset=".68" stop-color="#bd8069"/>
+      <stop offset="1" stop-color="#e6b18a"/>
     </linearGradient>
-    <linearGradient id="mid-building" x1="0" y1="0" x2="1" y2="1">
-      <stop stop-color="#326582" stop-opacity=".76"/>
-      <stop offset=".48" stop-color="#173a55" stop-opacity=".92"/>
-      <stop offset="1" stop-color="#091725"/>
-    </linearGradient>
-    <linearGradient id="glass-front" x1="0" y1="0" x2="1" y2="0">
-      <stop stop-color="#2e6b8d" stop-opacity=".9"/>
-      <stop offset=".45" stop-color="#153752" stop-opacity=".95"/>
-      <stop offset="1" stop-color="#071725"/>
-    </linearGradient>
-    <linearGradient id="glass-side" x1="0" y1="0" x2="1" y2="0">
-      <stop stop-color="#163b56"/>
-      <stop offset="1" stop-color="#071421"/>
-    </linearGradient>
-    <linearGradient id="street" x1="0" y1="0" x2="0" y2="1">
-      <stop stop-color="#112c40" stop-opacity=".9"/>
-      <stop offset="1" stop-color="#050d17"/>
-    </linearGradient>
-    <radialGradient id="horizon">
-      <stop stop-color="#64c8ed" stop-opacity=".25"/>
-      <stop offset=".45" stop-color="#307ca4" stop-opacity=".13"/>
-      <stop offset="1" stop-color="#0a111e" stop-opacity="0"/>
+    <radialGradient id="sunset">
+      <stop stop-color="#ffd8a0" stop-opacity=".9"/>
+      <stop offset=".35" stop-color="#e9a17c" stop-opacity=".45"/>
+      <stop offset="1" stop-color="#e9a17c" stop-opacity="0"/>
     </radialGradient>
-    <pattern id="windows-cool" width="28" height="34" patternUnits="userSpaceOnUse">
-      <path d="M5 5h7v13H5zM17 5h6v13h-6z" fill="#9ce7ff" fill-opacity=".29"/>
-      <path d="M5 23h7v7H5zM17 23h6v7h-6z" fill="#54b8e3" fill-opacity=".18"/>
-      <path d="M14 3v29" stroke="#071a2a" stroke-opacity=".5" stroke-width="2"/>
+    <linearGradient id="water" x2="0" y2="1">
+      <stop stop-color="#526a79"/>
+      <stop offset=".45" stop-color="#263f50"/>
+      <stop offset="1" stop-color="#101e30"/>
+    </linearGradient>
+    <linearGradient id="building" x2="1" y2="0">
+      <stop stop-color="#192a3a"/>
+      <stop offset=".5" stop-color="#304354"/>
+      <stop offset="1" stop-color="#152538"/>
+    </linearGradient>
+    <linearGradient id="tower" x2="0" y2="1">
+      <stop stop-color="#344b5a"/>
+      <stop offset="1" stop-color="#17293a"/>
+    </linearGradient>
+    <linearGradient id="reflection" x2="0" y2="1">
+      <stop stop-color="#f3c28c" stop-opacity=".45"/>
+      <stop offset="1" stop-color="#f3c28c" stop-opacity="0"/>
+    </linearGradient>
+    <pattern id="windows" width="34" height="43" patternUnits="userSpaceOnUse">
+      <rect x="7" y="8" width="9" height="15" rx="1" fill="#f5c994" opacity=".7"/>
+      <rect x="22" y="8" width="7" height="15" rx="1" fill="#9cc6d2" opacity=".28"/>
     </pattern>
-    <pattern id="windows-warm" width="32" height="38" patternUnits="userSpaceOnUse">
-      <path d="M6 6h8v15H6zM20 6h7v15h-7z" fill="#ffd994" fill-opacity=".34"/>
-      <path d="M6 26h8v7H6zM20 26h7v7h-7z" fill="#92dfff" fill-opacity=".23"/>
-      <path d="M17 4v31" stroke="#081928" stroke-opacity=".56" stroke-width="2"/>
+    <pattern id="windows2" width="29" height="37" patternUnits="userSpaceOnUse">
+      <rect x="6" y="7" width="8" height="13" rx="1" fill="#f6d5a4" opacity=".6"/>
+      <rect x="19" y="7" width="6" height="13" rx="1" fill="#b1d5dc" opacity=".3"/>
     </pattern>
-    <pattern id="windows-small" width="19" height="25" patternUnits="userSpaceOnUse">
-      <path d="M4 5h4v11H4zM12 5h4v11h-4z" fill="#a5eaff" fill-opacity=".26"/>
-      <path d="M9 3v19" stroke="#071725" stroke-opacity=".55" stroke-width="1.5"/>
-    </pattern>
-    <filter id="haze" x="-30%" y="-30%" width="160%" height="160%">
-      <feGaussianBlur stdDeviation="24"/>
+    <filter id="soft">
+      <feGaussianBlur stdDeviation="25"/>
     </filter>
-    <filter id="light-glow" x="-100%" y="-100%" width="300%" height="300%">
+    <filter id="glow">
       <feGaussianBlur stdDeviation="7"/>
     </filter>
-    <clipPath id="crown-tower">
-      <path d="M622 730V320l25-31v-48l91-112 91 112v48l25 31v410z"/>
-    </clipPath>
-    <clipPath id="slim-tower">
-      <path d="M1069 731V354l18-25V263l64-77 64 77v66l18 25v377z"/>
-    </clipPath>
   </defs>
 
-  <ellipse cx="800" cy="570" rx="840" ry="390" fill="url(#horizon)"/>
-  <ellipse cx="785" cy="677" rx="610" ry="90" fill="#54b7dc" fill-opacity=".1" filter="url(#haze)"/>
+  <!-- Evening sky -->
+  <rect width="1600" height="900" fill="url(#sky)"/>
+  <ellipse cx="800" cy="490" rx="660" ry="260" fill="url(#sunset)"/>
+  <circle cx="800" cy="500" r="105" fill="#f8c89a" opacity=".16" filter="url(#soft)"/>
+  <circle cx="800" cy="500" r="43" fill="#ffd6a5" opacity=".72"/>
 
-  <g fill="url(#far-building)" opacity=".72">
-    <path d="M0 690V586h48v-27h28v131h27V622h54v-72h31v140h35V601h43v-46h24v135h35V619h38v-80h27v151h31V595h41v-57h34v152h35V615h46v-92h28v167h34V607h47v-63h28v146h38V606h40v-82h30v166h40V630h39v-66h34v126h44V597h42v-42h36v135h39V614h41v-75h28v151h44V606h42v-48h35v135h42V619h45v-83h34v154h45V610h44v-60h34v140h47V618h44v-70h28v142h46V602h42v-48h37v136h58v-89h38v89h61v-88h44v88h31v210H0z"/>
+  <!-- Distant clouds -->
+  <g fill="#f2c1a2" opacity=".13">
+    <path d="M0 390Q90 340 190 385T380 380T560 395V430H0Z"/>
+    <path d="M980 360Q1100 320 1210 365T1450 355T1600 370V410H980Z"/>
+    <path d="M470 440Q560 410 650 435T820 430V455H470Z"/>
   </g>
-  <g fill="url(#windows-small)" opacity=".55">
-    <path d="M0 690V586h48v-27h28v131h27V622h54v-72h31v140h35V601h43v-46h24v135h35V619h38v-80h27v151h31V595h41v-57h34v152h35V615h46v-92h28v167h34V607h47v-63h28v146h38V606h40v-82h30v166h40V630h39v-66h34v126h44V597h42v-42h36v135h39V614h41v-75h28v151h44V606h42v-48h35v135h42V619h45v-83h34v154h45V610h44v-60h34v140h47V618h44v-70h28v142h46V602h42v-48h37v136h58v-89h38v89h61v-88h44v88h31v210H0z"/>
-  </g>
-
-  <g fill="url(#mid-building)" stroke="#77c5e7" stroke-opacity=".15" stroke-width="2">
-    <path d="M35 770V653h45v-35h32v35h40v117z"/>
-    <path d="M168 770V613h58v-33h24v33h45v157z"/>
-    <path d="M329 770V665h31v-79h56v-42h24v42h37v184z"/>
-    <path d="M479 770V623h37v-61h25v-31h17v31h27v61h33v147z"/>
-    <path d="M902 770V617h30v-48h39v-64h33v64h33v48h31v153z"/>
-    <path d="M1113 770V622h35v-83h30v-42h19v42h30v83h44v148z"/>
-    <path d="M1311 770V660h37v-75h48v-28h21v28h40v75h42v110z"/>
-    <path d="M1490 770V634h45v-54h30v54h35v136z"/>
-  </g>
-  <g fill="url(#windows-warm)" opacity=".65">
-    <path d="M35 770V653h45v-35h32v35h40v117z"/>
-    <path d="M168 770V613h58v-33h24v33h45v157z"/>
-    <path d="M329 770V665h31v-79h56v-42h24v42h37v184z"/>
-    <path d="M479 770V623h37v-61h25v-31h17v31h27v61h33v147z"/>
-    <path d="M902 770V617h30v-48h39v-64h33v64h33v48h31v153z"/>
-    <path d="M1113 770V622h35v-83h30v-42h19v42h30v83h44v148z"/>
-    <path d="M1311 770V660h37v-75h48v-28h21v28h40v75h42v110z"/>
-    <path d="M1490 770V634h45v-54h30v54h35v136z"/>
+  <g fill="none" stroke="#f6c6a6" stroke-width="2" opacity=".16">
+    <path d="M40 400Q160 370 280 402T510 400"/>
+    <path d="M1080 390Q1210 355 1360 390T1580 385"/>
   </g>
 
+  <!-- Birds -->
+  <g fill="none" stroke="#17293b" stroke-width="2.5" opacity=".55" stroke-linecap="round">
+    <path d="M310 330q12-13 24 0q12-13 24 0"/>
+    <path d="M385 365q9-10 18 0q9-10 18 0"/>
+    <path d="M1190 300q11-12 22 0q11-12 22 0"/>
+    <path d="M1260 340q8-9 16 0q8-9 16 0"/>
+  </g>
+
+  <!-- Far hills -->
+  <path d="M0 595Q180 510 370 560T720 550T1080 555T1390 520T1600 565V760H0Z"
+        fill="#3c5360" opacity=".48"/>
+  <path d="M0 625Q240 550 450 605T900 590T1300 580T1600 610V780H0Z"
+        fill="#263e50" opacity=".62"/>
+
+  <!-- Distant skyline -->
+  <g fill="#263b4b" opacity=".8">
+    <path d="M0 690V550H50V510H95V690Z"/>
+    <path d="M105 690V575H150V530H190V690Z"/>
+    <path d="M205 690V535H255V500H300V690Z"/>
+    <path d="M320 690V580H375V530H420V690Z"/>
+    <path d="M435 690V550H480V510H530V690Z"/>
+    <path d="M550 690V575H610V525H655V690Z"/>
+    <path d="M955 690V555H1000V515H1050V690Z"/>
+    <path d="M1070 690V575H1125V525H1170V690Z"/>
+    <path d="M1190 690V535H1240V490H1290V690Z"/>
+    <path d="M1310 690V575H1360V520H1410V690Z"/>
+    <path d="M1430 690V550H1480V505H1530V690Z"/>
+    <path d="M1540 690V590H1580V550H1600V690Z"/>
+  </g>
+
+  <!-- Main left buildings -->
   <g>
-    <path d="M622 730V320l25-31v-48l91-112 91 112v48l25 31v410z" fill="url(#glass-front)" stroke="#8bdcff" stroke-opacity=".46" stroke-width="2"/>
-    <rect x="620" y="175" width="238" height="560" fill="url(#windows-cool)" clip-path="url(#crown-tower)" opacity=".88"/>
-    <path d="M622 320h232M647 289h182M695 241h86M738 129v601M649 350h207M644 437h212M637 533h226M629 642h240" stroke="#a1e9ff" stroke-opacity=".28"/>
-    <path d="M738 129V61m0 0 23-25m-23 25-18-22m18 22V12" stroke="#a5eaff" stroke-opacity=".8" stroke-width="3"/>
-    <path d="M730 126h16" stroke="#c1f4ff" stroke-width="9" stroke-opacity=".76" filter="url(#light-glow)"/>
-    <path d="M622 730h232v24H622z" fill="#071724" stroke="#6dc6eb" stroke-opacity=".35"/>
-    <path d="M635 742h207" stroke="#99e7ff" stroke-opacity=".4"/>
+    <path d="M45 710V445L90 410H205V710Z" fill="url(#building)"/>
+    <path d="M45 710V445L90 410H205V710Z" fill="url(#windows)" opacity=".78"/>
+    <path d="M45 445L90 410H205" fill="none" stroke="#8396a0" stroke-width="3" opacity=".35"/>
+
+    <path d="M225 710V510L270 475H390V710Z" fill="#23394a"/>
+    <path d="M225 710V510L270 475H390V710Z" fill="url(#windows2)" opacity=".7"/>
+    <path d="M270 475V710" stroke="#8498a1" opacity=".2" stroke-width="3"/>
+
+    <path d="M405 710V450L450 420H545V710Z" fill="url(#building)"/>
+    <path d="M405 710V450L450 420H545V710Z" fill="url(#windows)" opacity=".7"/>
   </g>
 
+  <!-- Central historic clock tower -->
   <g>
-    <path d="M1069 731V354l18-25V263l64-77 64 77v66l18 25v377z" fill="url(#glass-front)" stroke="#7ed2f2" stroke-opacity=".38" stroke-width="2"/>
-    <rect x="1067" y="185" width="235" height="554" fill="url(#windows-warm)" clip-path="url(#slim-tower)" opacity=".8"/>
-    <path d="M1069 354h164M1087 329h128M1117 263h68M1151 186v545m-82-257h164m-164 94h164m-164 95h164" stroke="#a4e7ff" stroke-opacity=".27"/>
-    <path d="M1151 186V132m0 0 13-21m-13 21-12-19" stroke="#a9ecff" stroke-opacity=".7" stroke-width="2"/>
+    <path d="M670 710V420L705 380V300L740 260L775 300V380L810 420V710Z"
+          fill="url(#tower)"/>
+    <path d="M705 380L740 260L775 380Z" fill="#506171"/>
+    <path d="M740 260V220" stroke="#d4b28e" stroke-width="5"/>
+    <path d="M727 232L740 220L753 232" fill="none" stroke="#d4b28e" stroke-width="3"/>
+    <path d="M720 410H760V455H720Z" fill="#e7c69c" opacity=".82"/>
+    <circle cx="740" cy="432" r="15" fill="#293d4b" stroke="#e6c59b" stroke-width="3"/>
+    <path d="M740 432V421M740 432L749 437" stroke="#f1d3a9" stroke-width="2" stroke-linecap="round"/>
+    <path d="M690 490H790M680 570H800M670 650H810"
+          stroke="#9aabb1" stroke-width="2" opacity=".25"/>
+    <path d="M705 465V710M775 465V710"
+          stroke="#9aabb1" stroke-width="3" opacity=".24"/>
+    <path d="M670 710H810" stroke="#d5b28a" stroke-width="3" opacity=".5"/>
   </g>
 
+  <!-- Right-side taller buildings -->
   <g>
-    <path d="M267 770V472l24-27h151v325z" fill="url(#glass-side)" stroke="#63b8df" stroke-opacity=".27"/>
-    <path d="M291 445l36-34h123v359H267V472z" fill="url(#glass-front)"/>
-    <path d="M293 455h157v315H293z" fill="url(#windows-cool)" opacity=".75"/>
-    <path d="M327 412v358m43-358v358m43-358v358M290 493h160m-160 62h160m-160 62h160m-160 62h160m-160 62h160" stroke="#8edfff" stroke-opacity=".2"/>
-    <path d="M291 445l36-34h123" stroke="#9be6ff" stroke-opacity=".48" stroke-width="2"/>
-    <path d="M292 430h118m-18-16h97" stroke="#6ec2e5" stroke-opacity=".4"/>
+    <path d="M865 710V470L900 430H1010V710Z" fill="#263c4d"/>
+    <path d="M865 710V470L900 430H1010V710Z" fill="url(#windows2)" opacity=".76"/>
+
+    <path d="M1030 710V385L1080 350H1200V710Z" fill="url(#building)"/>
+    <path d="M1030 710V385L1080 350H1200V710Z" fill="url(#windows)" opacity=".76"/>
+    <path d="M1080 350V710" stroke="#9aabb1" stroke-width="3" opacity=".22"/>
+
+    <path d="M1220 710V485L1260 450H1370V710Z" fill="#263a4a"/>
+    <path d="M1220 710V485L1260 450H1370V710Z" fill="url(#windows2)" opacity=".7"/>
+
+    <path d="M1390 710V420L1435 385H1550V710Z" fill="url(#building)"/>
+    <path d="M1390 710V420L1435 385H1550V710Z" fill="url(#windows)" opacity=".7"/>
   </g>
 
-  <g>
-    <path d="M467 770V559l20-29h23v-58l64-75 64 75v58h26v240z" fill="url(#glass-front)" stroke="#7ac9e9" stroke-opacity=".34" stroke-width="2"/>
-    <path d="M510 530h154v240H510z" fill="url(#windows-warm)" opacity=".75"/>
-    <path d="M574 397v373m-88-211h178m-178 69h178m-178 69h178" stroke="#a1e7ff" stroke-opacity=".24"/>
-    <path d="M574 397v-55m0 0h47m-47 0 22-18m25 18 21 18" stroke="#91dfff" stroke-opacity=".65" stroke-width="3"/>
+  <!-- Rooftop details -->
+  <g fill="none" stroke="#b2a18a" stroke-width="3" opacity=".48">
+    <path d="M110 410V375H130V410"/>
+    <path d="M310 475V440H330V475"/>
+    <path d="M480 420V385H500V420"/>
+    <path d="M1120 350V310H1140V350"/>
+    <path d="M1470 385V350H1490V385"/>
   </g>
 
-  <g>
-    <path d="M901 770V500h42v-59h119v59h48v270z" fill="url(#glass-side)" stroke="#68b8de" stroke-opacity=".32" stroke-width="2"/>
-    <path d="M943 441h119v329H943z" fill="url(#windows-cool)" opacity=".8"/>
-    <path d="M943 500h167M943 567h167m-167 67h167m-167 67h167m-112-260v396m56-396v396" stroke="#a4e8ff" stroke-opacity=".22"/>
-    <path d="M943 441v-28l28-28h59l32 28v28m-91-28v28m59-28v28" stroke="#77c8ea" stroke-opacity=".52" stroke-width="2"/>
-    <path d="M971 392h59" stroke="#9de8ff" stroke-opacity=".48"/>
+  <!-- Riverside foreground -->
+  <path d="M0 710Q250 685 500 720T1000 710T1600 700V900H0Z" fill="url(#water)"/>
+  <path d="M0 720Q300 695 580 730T1120 720T1600 710"
+        fill="none" stroke="#e7bb91" stroke-width="3" opacity=".28"/>
+
+  <!-- Sunset reflections -->
+  <path d="M740 710L860 710L1040 900H550Z" fill="url(#reflection)" opacity=".35"/>
+  <g stroke="#e9c49d" stroke-linecap="round" opacity=".3">
+    <path d="M735 750H865" stroke-width="4"/>
+    <path d="M710 775H890" stroke-width="3"/>
+    <path d="M675 805H925" stroke-width="4"/>
+    <path d="M625 840H975" stroke-width="3"/>
+    <path d="M580 875H1020" stroke-width="2"/>
   </g>
 
-  <g fill="#071724" stroke="#69b7d8" stroke-opacity=".35">
-    <path d="M80 653h27v-19h12v19h21v-11h11v11h22v117H80z"/>
-    <path d="M205 580h15v-25h9v25h13v-38h12v38h17v-15h11v15h13v190h-90z"/>
-    <path d="M373 585h22v-28h10v28h15v-18h12v18h14v185h-73z"/>
-    <path d="M1138 539h19v-29h9v29h20v-18h12v18h19v231h-79z"/>
-    <path d="M1363 585h19v-21h13v21h20v-37h12v37h21v185h-85z"/>
-    <path d="M1525 580h18v-35h11v35h19v-20h10v20h17v190h-75z"/>
+  <!-- Small warm reflections -->
+  <g fill="#f2c797" opacity=".4">
+    <path d="M100 760h75v3h-75z"/>
+    <path d="M250 790h110v2H250z"/>
+    <path d="M1180 755h85v3h-85z"/>
+    <path d="M1370 800h120v2h-120z"/>
+    <path d="M440 850h65v2h-65z"/>
   </g>
 
-  <g stroke="#90dfff" stroke-opacity=".48" stroke-width="2">
-    <path d="M80 652h80m45-72h88m160-36h71m466-44h167m-2 0h58m230 29h102"/>
-    <path d="M96 641v-24m8 24v-34m115-27v-32m9 32v-45m167 20v-30m14 30v-25m744 0v-30m12 30v-41m243 6v-36m13 36v-28"/>
+  <!-- Riverside promenade -->
+  <path d="M0 700Q260 675 500 705T1000 695T1600 685"
+        fill="none" stroke="#d4b18a" stroke-width="7" opacity=".65"/>
+  <path d="M0 708Q260 683 500 713T1000 703T1600 693"
+        fill="none" stroke="#172b3b" stroke-width="3"/>
+
+  <!-- Street lamps -->
+  <g stroke="#172b3b" stroke-width="5" fill="none">
+    <path d="M160 700V630Q160 610 180 610H195"/>
+    <path d="M1430 695V615Q1430 595 1410 595H1395"/>
+  </g>
+  <g fill="#ffd8a5">
+    <circle cx="195" cy="610" r="7"/>
+    <circle cx="1395" cy="595" r="7"/>
+  </g>
+  <g fill="#ffd8a5" opacity=".45" filter="url(#glow)">
+    <circle cx="195" cy="610" r="18"/>
+    <circle cx="1395" cy="595" r="18"/>
   </g>
 
-  <g fill="#b9edff" fill-opacity=".73">
-    <circle cx="124" cy="633" r="2"/><circle cx="254" cy="543" r="2"/><circle cx="405" cy="545" r="2"/>
-    <circle cx="973" cy="412" r="2"/><circle cx="1018" cy="412" r="2"/><circle cx="1160" cy="503" r="2"/>
-    <circle cx="1391" cy="550" r="2"/><circle cx="1550" cy="524" r="2"/>
-  </g>
+  <!-- Foreground silhouettes -->
+  <path d="M0 825Q90 790 180 825L245 900H0Z" fill="#111f30" opacity=".7"/>
+  <path d="M1600 810Q1510 785 1430 830L1370 900H1600Z" fill="#111f30" opacity=".7"/>
 
-  <path d="M0 770h1600v130H0z" fill="url(#street)"/>
-  <path d="M0 770h1600" stroke="#8bdfff" stroke-opacity=".45" stroke-width="2"/>
-  <path d="M0 804h1600M0 842h1600M0 880h1600" stroke="#56a8ce" stroke-opacity=".16"/>
-  <g stroke="#79c9e8" stroke-opacity=".17">
-    <path d="M120 770 62 900m205-130-25 130m282-130 11 130m274-130 0 130m282-130-15 130m288-130 38 130m170-130 72 130"/>
-  </g>
-  <g fill="#9be8ff" fill-opacity=".26">
-    <path d="M156 796h96l-5 4h-96zM590 828h116l-3 4H587zM1118 793h89l4 4h-89zM1370 855h132l5 4h-132z"/>
-  </g>
-  <path d="M0 771h1600" stroke="#c2f2ff" stroke-opacity=".34"/>
+  <!-- Atmospheric finishing -->
+  <rect width="1600" height="900" fill="#101b2a" opacity=".12"/>
+  <path d="M0 0H1600V900H0Z" fill="none" stroke="#07111e" stroke-width="90" opacity=".16"/>
+</svg>
+```
+
+### 2. `style.css` — replace only the `.intro` background rules
+
+Find the existing `.intro`, `.intro::before`, `.intro::after`, and `.intro > *` rules. Replace those rules with:
+
+<CodeBlock language="css" editable>
+/* VERITASIUM — New cinematic city opening */
+
+.intro {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    min-height: 100vh;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    padding: 32px 20px;
+    text-align: center;
+
+    background:
+        linear-gradient(180deg, #17243a 0%, #34485c 55%, #17283b 100%);
+
+    animation: introFade 1.2s ease both;
+}
+
+.intro::before,
+.intro::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+.intro::before {
+    z-index: -2;
+    background: url("city-silhouette.svg") center bottom / cover no-repeat;
+    opacity: 1;
+    transform: scale(1.015);
+    animation: cityReveal 1.8s ease-out both;
+}
+
+.intro::after {
+    z-index: -1;
+    background:
+        linear-gradient(
+            180deg,
+            rgba(8, 17, 31, .42) 0%,
+            rgba(12, 24, 39, .12) 35%,
+            rgba(9, 20, 34, .08) 57%,
+            rgba(8, 18, 31, .76) 100%
+        ),
+        linear-gradient(
+            90deg,
+            rgba(8, 18, 31, .28),
+            transparent 28%,
+            transparent 72%,
+            rgba(8, 18, 31, .28)
+        );
+}
+
+.intro > * {
+    position: relative;
+    z-index: 1;
+}
+
+@keyframes introFade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@keyframes cityReveal {
+    from {
+        opacity: .2;
+        transform: scale(1.06);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1.015);
+    }
+}
+
+@media (max-width: 700px) {
+    .intro {
+        padding: 24px 16px;
+    }
+
+    .intro::before {
+        background-position: center bottom;
+        background-size: auto 78%;
+        background-repeat: no-repeat;
+    }
+
+    .intro::after {
+        background: linear-gradient(
+            180deg,
+            rgba(8, 17, 31, .5),
+            rgba(8, 17, 31, .08) 42%,
+            rgba(8, 18, 31, .82) 100%
+        );
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .intro,
+    .intro::before {
+        animation: none;
+    }
+}
 </svg>

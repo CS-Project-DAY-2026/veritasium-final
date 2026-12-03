@@ -4,12 +4,11 @@
  * Veritasium // Aether City spatial investigation world.
  *
  * The authored 2D dossiers are the source of truth. Every case becomes a
- * walkable investigation wing with five real rooms:
+ * walkable investigation wing with four real rooms:
  *
  *   INTAKE        - the actual newsroom exhibits, as physical artifacts
  *   FORENSIC LAB  - the actual laboratory findings on scanner pods
  *   WITNESS ROOM  - the actual witness dossiers and statements
- *   AI CENTRE     - the actual AI claims, confidence and audit caveats
  *   VERDICT       - the actual case conclusion and findings
  *
  * Evidence can be inspected on a holographic reader inside the world. No
@@ -67,7 +66,6 @@
     { key: "newsroom", label: "INTAKE" },
     { key: "lab", label: "FORENSIC LAB" },
     { key: "witness", label: "WITNESS ROOM" },
-    { key: "ai", label: "AI CENTRE" },
     { key: "verdict", label: "VERDICT" }
   ];
 
@@ -196,6 +194,18 @@
   let audioCtx = null;
   let audioMaster = null;
   let audioVolume = 0.35;
+  const backgroundMusicTracks = [
+    "../assets/sounds/upbeat-lo-fi-chill-instrumental-music-royalty-free-195449.mp3",
+    "../assets/sounds/berrydeep-80s-retro-wave-inspirational-643443.mp3",
+    "../assets/sounds/sub_clair-suspense-628719.mp3",
+    "../assets/sounds/sub_clair-suspense-documentary-642056.mp3",
+    "../assets/sounds/sub_clair-true-crime-629624.mp3"
+  ];
+  let backgroundMusic = null;
+  let backgroundMusicEnabled = false;
+  let backgroundTrackIndex = 0;
+  let backgroundTrackAttempt = 0;
+  let backgroundTrackFailures = 0;
   try {
     const storedVolume = localStorage.getItem("veritasium-audio-volume");
     if (storedVolume != null) audioVolume = Number(storedVolume);
@@ -227,6 +237,15 @@
 
   function catalogFor(key) {
     return catalogs[key] || null;
+  }
+
+  function isAdminBypassActive() {
+    return !!(callbacks.isAdminTestBypass && callbacks.isAdminTestBypass());
+  }
+
+  function stageAccessAllowed(key, stage) {
+    if (isAdminBypassActive()) return true;
+    return !callbacks.canEnterStage || !!callbacks.canEnterStage(key, stage);
   }
 
   function labEvidenceFor(key) {
@@ -298,6 +317,108 @@
     audioVolume = clamp(Number(value) || 0, 0, 1);
     if (audioMaster) audioMaster.gain.value = audioVolume;
     try { localStorage.setItem("veritasium-audio-volume", String(audioVolume)); } catch (_) {}
+  }
+
+  function updateBackgroundMusicButton() {
+    if (!hud) return;
+    const button = hud.querySelector('[data-v3d="music"]');
+    if (!button) return;
+    button.textContent = backgroundMusicEnabled ? "MUSIC: ON" : "MUSIC: MUTED";
+    button.setAttribute("aria-pressed", backgroundMusicEnabled ? "true" : "false");
+  }
+
+  function stopBackgroundMusic() {
+    backgroundMusicEnabled = false;
+    if (backgroundMusic) {
+      backgroundMusic.pause();
+      backgroundMusic.currentTime = 0;
+    }
+    updateBackgroundMusicButton();
+  }
+
+  function playBackgroundTrack() {
+    if (!backgroundMusicEnabled || !backgroundMusic) return;
+    const attempt = ++backgroundTrackAttempt;
+    const result = backgroundMusic.play();
+    if (result && typeof result.then === "function") {
+      result.then(() => {
+        if (backgroundMusicEnabled && attempt === backgroundTrackAttempt) {
+          backgroundTrackFailures = 0;
+        }
+      }).catch((error) => {
+        if (!backgroundMusicEnabled || attempt !== backgroundTrackAttempt) return;
+        if (error && error.name === "NotAllowedError") {
+          console.error("[Veritasium3D] Background music playback was blocked.", error);
+          backgroundMusicEnabled = false;
+          backgroundMusic.pause();
+          updateBackgroundMusicButton();
+          toast("MUSIC BLOCKED // allow audio playback and try again.", true);
+          return;
+        }
+        skipUnavailableBackgroundTrack(error);
+      });
+    } else {
+      backgroundTrackFailures = 0;
+    }
+  }
+
+  function loadBackgroundTrack(index) {
+    if (!backgroundMusicEnabled || !backgroundMusic) return;
+    backgroundTrackIndex = (index + backgroundMusicTracks.length) % backgroundMusicTracks.length;
+    backgroundMusic.src = new URL(backgroundMusicTracks[backgroundTrackIndex], document.baseURI).href;
+    backgroundMusic.load();
+    playBackgroundTrack();
+  }
+
+  function skipUnavailableBackgroundTrack(error) {
+    if (!backgroundMusicEnabled || !backgroundMusic) return;
+    backgroundTrackFailures += 1;
+    console.warn("[Veritasium3D] Background music track could not be played; trying the next track.", error);
+    if (backgroundTrackFailures >= backgroundMusicTracks.length) {
+      console.error("[Veritasium3D] No available background music tracks could be played.");
+      backgroundMusicEnabled = false;
+      backgroundMusic.pause();
+      updateBackgroundMusicButton();
+      toast("MUSIC UNAVAILABLE // no audio tracks could be played.", true);
+      return;
+    }
+    loadBackgroundTrack(backgroundTrackIndex + 1);
+  }
+
+  function toggleBackgroundMusic() {
+    if (backgroundMusicEnabled) {
+      backgroundMusicEnabled = false;
+      if (backgroundMusic) backgroundMusic.pause();
+      updateBackgroundMusicButton();
+      return;
+    }
+
+    if (!backgroundMusic) {
+      backgroundMusic = new Audio();
+      backgroundMusic.preload = "auto";
+      backgroundMusic.volume = 0.35;
+      backgroundMusic.addEventListener("error", () => {
+        skipUnavailableBackgroundTrack(new Error("Audio file could not be loaded."));
+      });
+      backgroundMusic.addEventListener("ended", () => {
+        if (!backgroundMusicEnabled) return;
+        if (callbacks.isCaseCompleted && callbacks.isCaseCompleted(activeCaseId)) {
+          stopBackgroundMusic();
+          return;
+        }
+        backgroundTrackFailures = 0;
+        loadBackgroundTrack(backgroundTrackIndex + 1);
+      });
+    }
+
+    backgroundMusicEnabled = true;
+    backgroundTrackFailures = 0;
+    updateBackgroundMusicButton();
+    if (!backgroundMusic.src) {
+      loadBackgroundTrack(backgroundTrackIndex);
+    } else {
+      playBackgroundTrack();
+    }
   }
 
   function playTone(frequency, duration, type, gain) {
@@ -566,6 +687,23 @@
     });
   }
 
+  function openCaseBriefing() {
+    const cat = catalogFor(activeCaseId);
+    const meta = metaFor(activeCaseId);
+    const briefing = callbacks.getCaseBriefing ? callbacks.getCaseBriefing(activeCaseId) : null;
+    const objective = (cat && cat.objective) || "";
+    const beats = briefing && Array.isArray(briefing.beats) ? briefing.beats : [];
+    openReader({
+      tag: ((briefing && briefing.code) || (cat && cat.code) || meta.code) + " // CASE BRIEFING",
+      title: (briefing && briefing.title) || (cat && cat.title) || meta.title,
+      subtitle: (briefing && briefing.centralClaim) || objective,
+      body: beats.length ? beats : (objective ? [objective] : []),
+      footer: objective || "Review the case objective before examining exhibits.",
+      accent: accentCss(),
+      corner: "TRUTH BUREAU // CASE BRIEFING"
+    });
+  }
+
   function signTexture(title, subtitle, accent, background) {
     return makeTexture(1024, 256, (ctx, w, h) => {
       ctx.fillStyle = background || "#050d18";
@@ -728,8 +866,9 @@
       '    <strong data-hud="title">The Vanished Announcement</strong>' +
       "  </div>" +
       '  <div class="v3d-actions">' +
-      '    <button type="button" class="v3d-btn" data-v3d="notebook">NOTEBOOK [N]</button>' +
+      '    <button type="button" class="v3d-btn" data-v3d="music" aria-pressed="false">MUSIC: MUTED</button>' +
       '    <button type="button" class="v3d-btn" data-v3d="hub">CITY HUB</button>' +
+      '    <button type="button" class="v3d-btn" data-v3d="reset" hidden>RESET</button>' +
       '    <button type="button" class="v3d-btn" data-v3d="pause">SETTINGS</button>' +
       '    <button type="button" class="v3d-btn primary" data-v3d="exit">EXIT</button>' +
       "  </div>" +
@@ -743,7 +882,7 @@
       '<div class="v3d-crosshair" data-hud="crosshair"></div>' +
       '<div class="v3d-toast" data-hud="toast"></div>' +
       '<div class="v3d-prompt" data-hud="prompt">Click the view to engage field controls.</div>' +
-      '<div class="v3d-help"><b>WASD</b> move &nbsp; <b>Mouse / ←→</b> look &nbsp; <b>Shift</b> sprint &nbsp; <b>E</b> inspect / interact &nbsp; <b>N</b> notebook &nbsp; <b>Esc</b> menu</div>';
+      '<div class="v3d-help"><b>WASD</b> move &nbsp; <b>Mouse / ←→</b> look &nbsp; <b>Shift</b> sprint &nbsp; <b>E</b> inspect / interact &nbsp; <b>Esc</b> menu</div>';
 
     container.appendChild(hud);
 
@@ -828,17 +967,23 @@
     hudRefs.crosshair = hud.querySelector('[data-hud="crosshair"]');
     hudRefs.toast = hud.querySelector('[data-hud="toast"]');
     hudRefs.stageButtons = stagebar.querySelectorAll(".v3d-stage");
+    hudRefs.reset = hud.querySelector('[data-v3d="reset"]');
 
-    hud.querySelector('[data-v3d="notebook"]').addEventListener("click", () => {
-      if (callbacks.onToggleNotebook) {
-        callbacks.onToggleNotebook(activeCaseId);
-      } else if (callbacks.onOpenStage) {
-        callbacks.onOpenStage(activeCaseId, currentMode === "hub" ? "newsroom" : currentMode);
-      }
-    });
+    hud.querySelector('[data-v3d="music"]').addEventListener("click", toggleBackgroundMusic);
 
     hud.querySelector('[data-v3d="hub"]').addEventListener("click", () => {
       setRoom("hub", null, activeCaseId);
+    });
+
+    hudRefs.reset.addEventListener("click", () => {
+      if (currentMode !== "hub") return;
+      if (!callbacks.onResetProgress) {
+        toast("PROGRESS RESET UNAVAILABLE // reset service did not load.", true);
+        return;
+      }
+      if (window.confirm("Reset all investigation progress across every case? Your investigator name and leaderboard will remain.")) {
+        callbacks.onResetProgress();
+      }
     });
 
     hud.querySelector('[data-v3d="pause"]').addEventListener("click", () => {
@@ -884,12 +1029,14 @@
 
   function refreshStageButtons() {
     if (!hudRefs.stageButtons) return;
+    const adminBypass = isAdminBypassActive();
     hudRefs.stageButtons.forEach((btn) => {
       const stage = btn.dataset.stage;
       btn.classList.toggle("is-active", stage === currentMode);
-      const locked =
+      const locked = !adminBypass && (
         (currentMode === "hub" && stage !== "hub") ||
-        (stage !== "hub" && callbacks.canEnterStage && !callbacks.canEnterStage(activeCaseId, stage));
+        (stage !== "hub" && !stageAccessAllowed(activeCaseId, stage))
+      );
       btn.disabled = locked;
       btn.classList.toggle("is-locked", locked);
     });
@@ -904,6 +1051,7 @@
 
   function updateHud() {
     if (!hud) return;
+    if (hudRefs.reset) hudRefs.reset.hidden = currentMode !== "hub";
     const cat = catalogFor(activeCaseId);
     const meta = metaFor(activeCaseId);
     const vibrant = (cat && cat.theme) || meta.color;
@@ -959,11 +1107,16 @@
     } else if (currentMode === "witness") {
       head = "WITNESS INTERVIEWS";
       count = String(witnesses.length).padStart(2, "0");
-      items = witnesses.map((w) => ({
-        title: w.name + " // " + (w.tag || ""),
-        done: false,
-        tag: w.role || ""
-      }));
+      items = witnesses.map((w) => {
+        const done = callbacks.isItemAssessed
+          ? !!callbacks.isItemAssessed(activeCaseId, w.id, "witness")
+          : false;
+        return {
+          title: w.name + " // " + (w.tag || ""),
+          done: done,
+          tag: w.role || ""
+        };
+      });
       note = "Approach each witness booth and press E to conduct a 3D interview across the table.";
     } else if (currentMode === "ai") {
       head = "AI CLAIM AUDIT";
@@ -1021,7 +1174,7 @@
     if (currentMode === "hub") {
       return "<strong>WASD</strong> move · <strong>Mouse</strong> look (click view to lock cursor). Approach a case beacon and press <kbd>E</kbd> to enter.";
     }
-    return "<strong>WASD</strong> move · <strong>Mouse</strong> look · <kbd>E</kbd> inspect / open door · <kbd>N</kbd> Case Notebook · <kbd>Esc</kbd> menu.";
+    return "<strong>WASD</strong> move · <strong>Mouse</strong> look · <kbd>E</kbd> inspect / open door · <kbd>Esc</kbd> menu.";
   }
 
   function setPrompt(action) {
@@ -1040,7 +1193,7 @@
       hudRefs.crosshair.classList.remove("is-hot");
       return;
     }
-    const lockedNote = action.kind === "stage" && callbacks.canEnterStage && !callbacks.canEnterStage(activeCaseId, action.stage)
+    const lockedNote = action.kind === "stage" && !stageAccessAllowed(activeCaseId, action.stage)
       ? " [LOCKED]"
       : "";
     hudRefs.prompt.innerHTML =
@@ -1387,9 +1540,6 @@
         if (k === "escape" && callbacks.onCloseAssessment) {
           e.preventDefault();
           callbacks.onCloseAssessment();
-        } else if (k === "n" && callbacks.onToggleNotebook) {
-          e.preventDefault();
-          callbacks.onToggleNotebook(activeCaseId);
         }
         return;
       }
@@ -1409,12 +1559,6 @@
         } else if (promptAction) {
           activate(promptAction);
         }
-        return;
-      }
-
-      if (k === "n" && callbacks.onToggleNotebook) {
-        e.preventDefault();
-        callbacks.onToggleNotebook(activeCaseId);
         return;
       }
 
@@ -1655,10 +1799,10 @@
         break;
       case "briefing":
         if (callbacks.onOpenBriefing) callbacks.onOpenBriefing(activeCaseId);
+        else openCaseBriefing();
         break;
       case "dossier":
-        if (callbacks.onToggleNotebook) callbacks.onToggleNotebook(activeCaseId);
-        else if (callbacks.onOpenStage) callbacks.onOpenStage(activeCaseId, currentMode);
+        if (callbacks.onOpenStage) callbacks.onOpenStage(activeCaseId, currentMode);
         break;
       case "intakeHint":
         openIntakeHint();
@@ -1911,6 +2055,7 @@
     let key = caseId == null ? activeCaseId : normKey(caseId);
     let mode = String(roomKey == null ? "hub" : roomKey).toLowerCase();
     if (mode === "intake") mode = "newsroom";
+    if (mode === "ai") mode = "verdict";
 
     if (mode === "none") {
       hideAllRooms();
@@ -1944,7 +2089,7 @@
       }
     }
 
-    if (callbacks.canEnterStage && !callbacks.canEnterStage(key, mode)) {
+    if (!stageAccessAllowed(key, mode)) {
       interactionSound("deny");
       const lockMsg = callbacks.getStageLockReason
         ? callbacks.getStageLockReason(key, mode)
@@ -2177,6 +2322,7 @@
     notify: function (message, warn) {
       toast(String(message || ""), !!warn);
     },
+    stopBackgroundMusic: stopBackgroundMusic,
     resetIntakeSearch: function (caseId) {
       intakeSearchStarted.delete(normKey(caseId));
     },
@@ -3101,10 +3247,7 @@
 
     if (roomAnimated) {
       roomAnimated.push((t, dt) => {
-        const unlocked =
-          stage === "hub" ||
-          !callbacks.canEnterStage ||
-          callbacks.canEnterStage(activeCaseId, stage);
+        const unlocked = stage === "hub" || stageAccessAllowed(activeCaseId, stage);
         const col = unlocked ? 0x5fd6a4 : 0xf59e0b;
         stripMat.color.setHex(col);
         stripMat.emissive.setHex(col);
@@ -3579,22 +3722,8 @@
       markerRing.position.set(itemX, surfaceY + 0.04, itemZ);
       root.add(markerRing);
 
-      const markerBeacon = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.06, 0.14, 0.8, 12, 1, true),
-        new THREE.MeshBasicMaterial({
-          color: accent,
-          transparent: true,
-          opacity: 0.35,
-          side: THREE.DoubleSide,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false
-        })
-      );
-      markerBeacon.position.set(itemX, surfaceY + 0.44, itemZ);
-      root.add(markerBeacon);
-
       if (stationMarkers) {
-        stationMarkers.push({ id: ev.id, ring: markerRing, beacon: markerBeacon, accent: accent });
+        stationMarkers.push({ id: ev.id, ring: markerRing, accent: accent });
       }
       if (roomAnimated) {
         roomAnimated.push((t) => {
@@ -4549,7 +4678,7 @@
     addCollider(colliders, 0, 4.6, 1.9, 1.4, 0.2);
 
     addStageDoor(root, hit, "left", "FORENSIC LAB", "Return to the Forensic Lab", "lab", accent, shell.width, shell.depth, roomAnimated, doorsList);
-    addStageDoor(root, hit, "right", "AI ANALYSIS CENTRE", "Audit machine claims", "ai", accent, shell.width, shell.depth, roomAnimated, doorsList);
+    addStageDoor(root, hit, "right", "VERDICT CHAMBER", "Deliver your evidence-bound verdict", "verdict", accent, shell.width, shell.depth, roomAnimated, doorsList);
 
     scene.add(root);
     root.visible = false;
@@ -4572,7 +4701,7 @@
       spawn: { x: 0, z: shell.depth / 2 - 2.3, yaw: 0 },
       entrySpawns: {
         lab: { x: -6.4, z: 6.8, yaw: -Math.PI / 2 },
-        ai: { x: 6.4, z: 6.8, yaw: Math.PI / 2 }
+        verdict: { x: 6.4, z: 6.8, yaw: Math.PI / 2 }
       }
     };
   }
@@ -5000,7 +5129,7 @@
       }
     });
 
-    addStageDoor(root, hit, "left", "AI ANALYSIS CENTRE", "Return to the AI claim audit", "ai", accent, shell.width, shell.depth, roomAnimated, doorsList);
+    addStageDoor(root, hit, "left", "WITNESS ROOM", "Return to the Witness Room", "witness", accent, shell.width, shell.depth, roomAnimated, doorsList);
     addStageDoor(root, hit, "right", "CITY HUB", "Return to Aether City Hub", "hub", accent, shell.width, shell.depth, roomAnimated, doorsList);
 
     scene.add(root);
@@ -5023,7 +5152,7 @@
       },
       spawn: { x: 0, z: shell.depth / 2 - 2.3, yaw: 0 },
       entrySpawns: {
-        ai: { x: -10.0, z: 7.8, yaw: -Math.PI / 2 },
+        witness: { x: -10.0, z: 7.8, yaw: -Math.PI / 2 },
         hub: { x: 10.0, z: 7.8, yaw: Math.PI / 2 }
       }
     };
@@ -5037,8 +5166,6 @@
         return buildLab(key);
       case "witness":
         return buildWitnessRoom(key);
-      case "ai":
-        return buildAiCentre(key);
       case "verdict":
         return buildVerdictRoom(key);
       default:

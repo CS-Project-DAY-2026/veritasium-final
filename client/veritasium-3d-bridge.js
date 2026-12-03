@@ -5,7 +5,7 @@
  *
  *  - The 3D Aether City hub opens after the investigator enters a name.
  *  - Every case has a real 3D investigation wing: Newsroom/Intake, Forensic
- *    Laboratory, Witness Room, AI Analysis Centre and Verdict Chamber.
+ *    Laboratory, Witness Room and Verdict Chamber.
  *  - Evidence displayed in 3D is sourced from the SAME catalogue used by the
  *    original 2D game, so names, counts, summaries and forensic notes match.
  *  - Collecting evidence in-world clicks the corresponding hidden 2D button,
@@ -554,21 +554,18 @@
       newsroom: "newsroom",
       lab: "lab",
       witness: "witnessRoom",
-      ai: "aiCentre",
       verdict: "verdictRoom"
     },
     case002: {
       newsroom: "newsroom002",
       lab: "lab002",
       witness: "witnessRoom002",
-      ai: "aiCentre002",
       verdict: "verdictRoom002"
     },
     case003: {
       newsroom: "newsroom003",
       lab: "lab003",
       witness: "witnessRoom003",
-      ai: "aiCentre003",
       verdict: "verdictRoom003"
     }
   };
@@ -577,19 +574,16 @@
     case001: {
       lab: "initEvidenceLab",
       witness: "initWitnessRoom",
-      ai: "initAiCentre",
       verdict: "renderVerdictRoom"
     },
     case002: {
       lab: "initCase002Lab",
       witness: "initCase002WitnessRoom",
-      ai: "initCase002AiCentre",
       verdict: "renderCase002VerdictRoom"
     },
     case003: {
       lab: "initCase003Lab",
       witness: "initCase003WitnessRoom",
-      ai: "initCase003AiCentre",
       verdict: "renderCase003VerdictRoom"
     }
   };
@@ -599,29 +593,49 @@
     case003: "completion003"
   };
 
-  const STAGE_ORDER = ["newsroom", "lab", "witness", "ai", "verdict"];
+  const STAGE_ORDER = ["newsroom", "lab", "witness", "verdict"];
   const STAGE_FINISH_BUTTONS = {
     case001: {
       newsroom: "finishNewsroom",
       lab: "finishLab",
-      witness: "finishWitnessRoom",
-      ai: "finishAiCentre"
+      witness: "finishWitnessRoom"
     },
     case002: {
       newsroom: "finishIntake002",
       lab: "finishLab002",
-      witness: "finishWitness002",
-      ai: "finishAiCentre002"
+      witness: "finishWitness002"
     },
     case003: {
       newsroom: "finishIntake003",
       lab: "finishLab003",
-      witness: "finishWitness003",
-      ai: "finishAiCentre003"
+      witness: "finishWitness003"
     }
   };
 
+  function isWitnessRoomComplete(caseKey) {
+    const game = window.VeritasiumGame;
+    const catalog = CASE_EVIDENCE_CATALOG[caseKey];
+    if (!game || typeof game.isItemAssessed !== "function" ||
+        !catalog || !Array.isArray(catalog.witnesses) || !catalog.witnesses.length) {
+      return false;
+    }
+
+    const witnessesEvaluated = catalog.witnesses.every((witness) =>
+      game.isItemAssessed(caseKey, witness.id, "witness")
+    );
+    if (!witnessesEvaluated) return false;
+
+    if (caseKey === "case001") {
+      if (typeof game.getWitnessBoardData !== "function") return false;
+      const board = game.getWitnessBoardData(caseKey);
+      return !!(board && Array.isArray(board.established) &&
+        board.established.length >= board.requiredCount);
+    }
+    return true;
+  }
+
   function canEnterStage(caseKey, stage) {
+    if (stage === "ai") return false;
     if (window.isAdminTestBypass && window.isAdminTestBypass()) return true;
     const index = STAGE_ORDER.indexOf(stage);
     if (index <= 0) return index === 0;
@@ -636,6 +650,34 @@
       if (expected > 0 && collected.length >= expected) return true;
     }
 
+    if (previousStage === "lab") {
+      const catalog = CASE_EVIDENCE_CATALOG[caseKey];
+      const labEvidenceIds = catalog && Array.isArray(catalog.labEvidences)
+        ? catalog.labEvidences.map((evidence) => evidence.id)
+        : catalog && Array.isArray(catalog.labEvidenceIds)
+          ? catalog.labEvidenceIds
+          : [];
+      const state = window.Veritasium3D && typeof window.Veritasium3D.getState === "function"
+        ? window.Veritasium3D.getState()
+        : null;
+      if (
+        labEvidenceIds.length > 0 &&
+        state &&
+        normalizeCaseId(state.caseId) === caseKey &&
+        Array.isArray(state.labInspected) &&
+        labEvidenceIds.every((id) => state.labInspected.includes(id))
+      ) return true;
+    }
+
+    if (previousStage === "witness" && isWitnessRoomComplete(caseKey)) return true;
+
+    if (previousStage === "witness") {
+      const game = window.VeritasiumGame;
+      if (game && typeof game.canEnterStage === "function" && game.canEnterStage(caseKey, stage)) {
+        return true;
+      }
+    }
+
     const finishId = STAGE_FINISH_BUTTONS[caseKey] && STAGE_FINISH_BUTTONS[caseKey][previousStage];
     const finishButton = finishId && document.getElementById(finishId);
     if (finishButton && !finishButton.hidden && !finishButton.disabled) return true;
@@ -644,6 +686,39 @@
       return !!(saved.completedStages && saved.completedStages[caseKey] &&
         saved.completedStages[caseKey].includes(previousStage));
     } catch (_) {
+      return false;
+    }
+  }
+
+  function resetAllProgress() {
+    const game = window.VeritasiumGame;
+    const world = window.Veritasium3D;
+    if (!game || typeof game.resetCase !== "function" ||
+        !world || typeof world.resetCaseProgress !== "function") {
+      console.error("[Veritasium3D Bridge] Progress reset APIs are unavailable.");
+      if (world && typeof world.notify === "function") {
+        world.notify("RESET UNAVAILABLE // progress services did not load.", true);
+      }
+      return false;
+    }
+
+    try {
+      localStorage.removeItem("veritasium-progress-v1");
+      closeAssessmentConsole(true);
+      Object.keys(CASE_EVIDENCE_CATALOG).forEach((caseKey) => {
+        game.resetCase(caseKey);
+      });
+      Object.keys(CASE_EVIDENCE_CATALOG).forEach((caseKey) => {
+        world.resetCaseProgress(caseKey);
+      });
+      world.setRoom("hub", "PROGRESS RESET // all case investigations restarted.", activeCaseKey);
+      if (typeof world.refreshHub === "function") world.refreshHub();
+      return true;
+    } catch (error) {
+      console.error("[Veritasium3D Bridge] Failed to reset investigation progress:", error);
+      if (typeof world.notify === "function") {
+        world.notify("RESET FAILED // progress could not be fully cleared.", true);
+      }
       return false;
     }
   }
@@ -703,12 +778,9 @@
     finishLab: ["case001", "witness"],
     finishLab002: ["case002", "witness"],
     finishLab003: ["case003", "witness"],
-    finishWitnessRoom: ["case001", "ai"],
-    finishWitness002: ["case002", "ai"],
-    finishWitness003: ["case003", "ai"],
-    finishAiCentre: ["case001", "verdict"],
-    finishAiCentre002: ["case002", "verdict"],
-    finishAiCentre003: ["case003", "verdict"]
+    finishWitnessRoom: ["case001", "verdict"],
+    finishWitness002: ["case002", "verdict"],
+    finishWitness003: ["case003", "verdict"]
   };
 
   let activeCaseKey = "case001";
@@ -784,14 +856,26 @@
         onCaseLaunch: (caseId) => launchCaseFrom3DHub(caseId),
         onEvidenceCollected: (ev) => syncEvidenceToGameJs(ev),
         onInspectEvidence: (caseId, stage, ev) => openStageDossier(caseId, stage, ev && ev.id),
+        onInspectAiClaim: (caseId, claim) => openAiClaimAuditConsole(caseId, claim),
         onStartWitnessInterview: (caseId, witnessId) => openWitnessInterviewConsole(caseId, witnessId),
         onSyncEvidenceState: (caseId, ids) => syncEvidenceButtonsFromWorld(normalizeCaseId(caseId), ids),
         onOpenLabBoard: (caseId) => openLabBoardConsole(caseId),
         onOpenWitnessBoard: (caseId) => openWitnessBoardConsole(caseId),
+        onOpenAiSynthesis: (caseId) => openAiSynthesisConsole(caseId),
         onRequestLabVaultPin: (caseId) => openLabVaultPinConsole(caseId),
+        getCaseBriefing: (caseId) =>
+          window.VeritasiumGame && typeof window.VeritasiumGame.getCaseBriefing === "function"
+            ? window.VeritasiumGame.getCaseBriefing(caseId)
+            : null,
         isItemAssessed: (caseId, itemId, stage) =>
           !!(window.VeritasiumGame && window.VeritasiumGame.isItemAssessed &&
             window.VeritasiumGame.isItemAssessed(caseId, itemId, stage)),
+        isAdminTestBypass: () =>
+          !!(window.isAdminTestBypass && window.isAdminTestBypass()),
+        isCaseCompleted: (caseId) =>
+          !!(window.VeritasiumGame && typeof window.VeritasiumGame.isCaseCompleted === "function" &&
+            window.VeritasiumGame.isCaseCompleted(normalizeCaseId(caseId))),
+        onResetProgress: resetAllProgress,
         canEnterStage: canEnterStage,
         onOpenStage: (caseId, stage) => openStageDossier(caseId, stage),
         onOpenItemAssessment: (caseId, stage, itemId) => openStageDossier(caseId, stage, itemId),
@@ -823,7 +907,7 @@
     container.style.display = "block";
     canvas.style.display = "block";
     document.body.classList.add("v3d-active");
-    if (mode === "hub" || mode === "newsroom" || mode === "lab" || mode === "witness" || mode === "ai" || mode === "verdict") {
+    if (mode === "hub" || mode === "newsroom" || mode === "lab" || mode === "witness" || mode === "verdict") {
       activeStage = mode;
     }
     requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
@@ -913,6 +997,10 @@
       const catalog = CASE_EVIDENCE_CATALOG[caseId];
       const hq = catalog && document.getElementById(catalog.hqSectionId);
       if (hq) hq.hidden = true;
+    });
+    ["aiCentre", "aiCentre002", "aiCentre003"].forEach((id) => {
+      const screen = document.getElementById(id);
+      if (screen) screen.hidden = true;
     });
     Object.keys(COMPLETION_SCREEN).forEach((caseId) => {
       const screen = document.getElementById(COMPLETION_SCREEN[caseId]);
@@ -1596,6 +1684,281 @@
     return true;
   }
 
+  function openAiClaimAuditConsole(caseId, claim) {
+    const key = normalizeCaseId(caseId);
+    const claimId = claim && claim.id;
+    const game = window.VeritasiumGame;
+    if (!game || typeof game.getAiClaimData !== "function" ||
+        typeof game.submitAiClaimAudit !== "function") {
+      console.error("[Veritasium3D Bridge] AI claim audit API is unavailable.");
+      if (window.Veritasium3D && window.Veritasium3D.notify) {
+        window.Veritasium3D.notify("AI AUDIT UNAVAILABLE // audit service did not load.", true);
+      }
+      return false;
+    }
+
+    let data = game.getAiClaimData(key, claimId);
+    if (!data) {
+      console.error("[Veritasium3D Bridge] AI claim record not found:", key, claimId);
+      if (window.Veritasium3D && window.Veritasium3D.notify) {
+        window.Veritasium3D.notify("AI CLAIM UNAVAILABLE // no audit record was found.", true);
+      }
+      return false;
+    }
+
+    closeAssessmentConsole(true);
+    activeCaseKey = key;
+    activeStage = "ai";
+    consoleOpenedFrom3D = true;
+    const panel = ensureAssessmentConsole();
+    const body = panel.querySelector(".v3d-assessment-body");
+    const catalog = CASE_EVIDENCE_CATALOG[key];
+    panel.style.setProperty("--v3d-assessment-accent", (catalog && catalog.theme) || "#7dd3fc");
+    panel.querySelector("[data-v3d-assessment-title]").textContent =
+      ((catalog && catalog.code) || "CASE") + " // AI CLAIM AUDIT";
+
+    const render = (feedback, failed) => {
+      data = game.getAiClaimData(key, claimId);
+      if (!data) {
+        console.error("[Veritasium3D Bridge] AI claim record disappeared:", key, claimId);
+        return;
+      }
+      body.replaceChildren();
+
+      const section = document.createElement("section");
+      section.className = "lab-section v3d-ai-audit";
+      const heading = document.createElement("div");
+      heading.className = "lab-section-head";
+      const tag = document.createElement("span");
+      tag.className = "lab-step-tag";
+      tag.textContent = data.code || "AI CLAIM";
+      const title = document.createElement("h3");
+      title.textContent = data.question || claim.title || "Audit the AI statement";
+      heading.appendChild(tag);
+      heading.appendChild(title);
+      section.appendChild(heading);
+
+      const statement = document.createElement("p");
+      statement.className = "evidence-reference-box";
+      statement.textContent = data.statement || "";
+      section.appendChild(statement);
+
+      [data.confidence, data.caveat].filter(Boolean).forEach((text) => {
+        const detail = document.createElement("p");
+        detail.textContent = text;
+        section.appendChild(detail);
+      });
+
+      const controls = [];
+      [
+        ["Classify the AI statement", data.ratingOptions, data.savedRating],
+        ["Select supporting evidence", data.evidenceOptions, data.savedEvidence]
+      ].forEach(([labelText, options, value], index) => {
+        const label = document.createElement("label");
+        label.className = "field-label";
+        label.textContent = labelText;
+        const select = document.createElement("select");
+        select.className = "forensic-select";
+        select.id = "v3dAiAuditField" + index;
+        (options || []).forEach((option) => {
+          const optionElement = document.createElement("option");
+          optionElement.value = option.value;
+          optionElement.textContent = option.text;
+          select.appendChild(optionElement);
+        });
+        select.value = value || "";
+        label.htmlFor = select.id;
+        section.appendChild(label);
+        section.appendChild(select);
+        controls.push(select);
+      });
+
+      const submit = document.createElement("button");
+      submit.type = "button";
+      submit.className = "case-btn primary";
+      submit.textContent = data.isAudited ? "Audit Recorded" : "Log AI Audit";
+      submit.disabled = !!data.isAudited;
+      section.appendChild(submit);
+
+      const status = document.createElement("p");
+      status.className = "status" + (failed ? " false-feedback" : "");
+      status.setAttribute("role", "status");
+      status.textContent = feedback || (data.isAudited ? "AI claim audit is verified." : "");
+      section.appendChild(status);
+      submit.addEventListener("click", () => {
+        const result = game.submitAiClaimAudit(
+          key,
+          claimId,
+          controls[0] ? controls[0].value : "",
+          controls[1] ? controls[1].value : ""
+        );
+        if (result.ok) {
+          render(result.message, false);
+          if (window.Veritasium3D && typeof window.Veritasium3D.refreshRoomVisuals === "function") {
+            window.Veritasium3D.refreshRoomVisuals(key, "ai");
+          }
+        } else {
+          status.textContent = result.message || "AI audit could not be recorded.";
+          status.className = "status false-feedback";
+        }
+      });
+      body.appendChild(section);
+    };
+
+    render("");
+    panel.hidden = false;
+    releasePointerLockSafely();
+    if (window.Veritasium3D && typeof window.Veritasium3D.setControlsPaused === "function") {
+      window.Veritasium3D.setControlsPaused(true);
+    }
+    panel.querySelector(".v3d-assessment-close").focus({ preventScroll: true });
+    return true;
+  }
+
+  function openAiSynthesisConsole(caseId) {
+    const key = normalizeCaseId(caseId);
+    const game = window.VeritasiumGame;
+    if (!game || typeof game.getAiSynthesisData !== "function") {
+      console.error("[Veritasium3D Bridge] AI synthesis API is unavailable.");
+      if (window.Veritasium3D && window.Veritasium3D.notify) {
+        window.Veritasium3D.notify("AI SYNTHESIS UNAVAILABLE // audit service did not load.", true);
+      }
+      return false;
+    }
+
+    closeAssessmentConsole(true);
+    activeCaseKey = key;
+    activeStage = "ai";
+    consoleOpenedFrom3D = true;
+    const panel = ensureAssessmentConsole();
+    const body = panel.querySelector(".v3d-assessment-body");
+    const catalog = CASE_EVIDENCE_CATALOG[key];
+    panel.style.setProperty("--v3d-assessment-accent", (catalog && catalog.theme) || "#7dd3fc");
+    panel.querySelector("[data-v3d-assessment-title]").textContent =
+      ((catalog && catalog.code) || "CASE") + " // AI SYNTHESIS";
+
+    const render = (feedback) => {
+      const data = game.getAiSynthesisData(key);
+      body.replaceChildren();
+      const section = document.createElement("section");
+      section.className = "lab-section v3d-ai-synthesis";
+      const heading = document.createElement("div");
+      heading.className = "lab-section-head";
+      const title = document.createElement("h3");
+      title.textContent = data.title || "AI Synthesis Audit";
+      heading.appendChild(title);
+      section.appendChild(heading);
+      const subtitle = document.createElement("p");
+      subtitle.textContent = data.subtitle || "";
+      section.appendChild(subtitle);
+
+      if (data.mode === "links" && Array.isArray(data.nodes) &&
+          typeof game.submitAiBoardLink === "function") {
+        const controls = document.createElement("div");
+        controls.className = "forensic-assessment";
+        const selects = [];
+        [0, 1].forEach((index) => {
+          const select = document.createElement("select");
+          select.className = "forensic-select";
+          const placeholder = document.createElement("option");
+          placeholder.value = "";
+          placeholder.textContent = index === 0 ? "-- Select an AI claim --" : "-- Select its evidence --";
+          select.appendChild(placeholder);
+          data.nodes.forEach((node) => {
+            const option = document.createElement("option");
+            option.value = node.id;
+            option.textContent = node.label;
+            select.appendChild(option);
+          });
+          selects.push(select);
+          controls.appendChild(select);
+        });
+        const submit = document.createElement("button");
+        submit.type = "button";
+        submit.className = "case-btn primary";
+        submit.textContent = "Verify AI Evidence Link";
+        controls.appendChild(submit);
+        const status = document.createElement("p");
+        status.className = "status";
+        status.setAttribute("role", "status");
+        status.textContent = feedback || "";
+        controls.appendChild(status);
+
+        const established = document.createElement("div");
+        established.className = "evidence-reference-box";
+        const establishedTitle = document.createElement("strong");
+        establishedTitle.textContent = "Verified links: " + (data.established || []).length +
+          " / " + (data.requiredCount || 0);
+        established.appendChild(establishedTitle);
+        (data.established || []).forEach((link) => {
+          const item = document.createElement("p");
+          item.textContent = link.label || link.key;
+          established.appendChild(item);
+        });
+
+        submit.addEventListener("click", () => {
+          const result = game.submitAiBoardLink(key, selects[0].value, selects[1].value);
+          if (result.ok) {
+            render(result.message);
+            if (window.Veritasium3D && typeof window.Veritasium3D.refreshRoomVisuals === "function") {
+              window.Veritasium3D.refreshRoomVisuals(key, "ai");
+            }
+          } else {
+            status.textContent = result.message || "AI evidence link could not be verified.";
+            status.className = "status false-feedback";
+          }
+        });
+        section.appendChild(controls);
+        section.appendChild(established);
+      } else {
+        (data.cards || []).forEach((card) => {
+          const item = document.createElement("div");
+          item.className = "evidence-reference-box";
+          const label = document.createElement("strong");
+          label.textContent = card.code || "AI SUMMARY";
+          const text = document.createElement("p");
+          text.textContent = card.text || "";
+          item.appendChild(label);
+          item.appendChild(text);
+          section.appendChild(item);
+        });
+        const acknowledge = document.createElement("button");
+        acknowledge.type = "button";
+        acknowledge.className = "case-btn primary";
+        acknowledge.textContent = data.reviewed ? "AI Synthesis Reviewed" : "Acknowledge AI Synthesis";
+        acknowledge.disabled = !!data.reviewed;
+        section.appendChild(acknowledge);
+        const status = document.createElement("p");
+        status.className = "status";
+        status.setAttribute("role", "status");
+        status.textContent = feedback || (data.reviewed ? "AI synthesis acknowledged." : "");
+        section.appendChild(status);
+        acknowledge.addEventListener("click", () => {
+          const result = game.acknowledgeAiSynthesis(key);
+          if (result.ok) {
+            render(result.message);
+            if (window.Veritasium3D && typeof window.Veritasium3D.refreshRoomVisuals === "function") {
+              window.Veritasium3D.refreshRoomVisuals(key, "ai");
+            }
+          } else {
+            status.textContent = result.message || "AI synthesis could not be acknowledged.";
+            status.className = "status false-feedback";
+          }
+        });
+      }
+      body.appendChild(section);
+    };
+
+    render("");
+    panel.hidden = false;
+    releasePointerLockSafely();
+    if (window.Veritasium3D && typeof window.Veritasium3D.setControlsPaused === "function") {
+      window.Veritasium3D.setControlsPaused(true);
+    }
+    panel.querySelector(".v3d-assessment-close").focus({ preventScroll: true });
+    return true;
+  }
+
   function openWitnessBoardConsole(caseId) {
     const key = normalizeCaseId(caseId);
     const game = window.VeritasiumGame;
@@ -1679,6 +2042,9 @@
           const result = game.submitWitnessBoardLink(key, selects[0].value, selects[1].value);
           if (result.ok) {
             render(result.message);
+            if (window.Veritasium3D && typeof window.Veritasium3D.refreshRoomVisuals === "function") {
+              window.Veritasium3D.refreshRoomVisuals(key, "witness");
+            }
           } else {
             status.textContent = result.message || "Testimony link could not be verified.";
             status.className = "status false-feedback";
@@ -1763,7 +2129,7 @@
     // Make sure the dossier route highlights the stage the player chose.
     const catalog = CASE_EVIDENCE_CATALOG[key];
     const routeItems = catalog ? document.querySelectorAll(catalog.routeSelector) : [];
-    const routeIndex = { newsroom: 1, lab: 2, witness: 3, ai: 4, verdict: 5 }[stageKey];
+    const routeIndex = { newsroom: 1, lab: 2, witness: 3, verdict: 4 }[stageKey];
     if (routeItems && routeIndex && routeItems[routeIndex]) {
       routeItems.forEach((li, idx) => {
         li.className = idx < routeIndex ? "done" : idx === routeIndex ? "current" : "";
@@ -1774,7 +2140,6 @@
       newsroom: "INTAKE // EXHIBIT REVIEW",
       lab: "FORENSIC LAB // EVIDENCE ASSESSMENT",
       witness: "WITNESS ROOM // INTERVIEW ASSESSMENT",
-      ai: "AI CENTRE // CLAIM AUDIT",
       verdict: "VERDICT CHAMBER // FINAL RULING"
     }[stageKey] || "CASE ASSESSMENT";
 
@@ -1935,6 +2300,30 @@
           if (!screen || screen.hidden || activeCaseKey !== caseKey) return;
           openAssessmentConsole(caseKey, screenId, "AIR SCORE // CASE COMPLETION");
         }, 140);
+      },
+      false
+    );
+
+    document.addEventListener(
+      "click",
+      (e) => {
+        const btn = e.target.closest("button");
+        if (!btn) return;
+        const caseKey = {
+          submitFinalVerdictAnswer: "case001",
+          c2SubmitVerdictBtn: "case002",
+          c3SubmitVerdictBtn: "case003"
+        }[btn.id];
+        if (!caseKey) return;
+
+        setTimeout(() => {
+          const game = window.VeritasiumGame;
+          if (game && typeof game.isCaseCompleted === "function" &&
+              game.isCaseCompleted(caseKey) &&
+              window.Veritasium3D && typeof window.Veritasium3D.stopBackgroundMusic === "function") {
+            window.Veritasium3D.stopBackgroundMusic();
+          }
+        }, 0);
       },
       false
     );

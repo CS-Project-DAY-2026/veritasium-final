@@ -2,7 +2,9 @@ const http = require("http");
 const fs = require("fs");
 const path = require("path");
 
-const root = path.resolve(__dirname, "..", "client");
+const repositoryRoot = path.resolve(__dirname, "..");
+const root = path.join(repositoryRoot, "client");
+const assetsRoot = path.join(repositoryRoot, "assets");
 const port = Number(process.env.PORT || 4173);
 const types = {
   ".html": "text/html; charset=utf-8",
@@ -13,14 +15,18 @@ const types = {
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
   ".svg": "image/svg+xml",
-  ".ico": "image/x-icon"
+  ".ico": "image/x-icon",
+  ".mp3": "audio/mpeg"
 };
 
 http.createServer((req, res) => {
   const urlPath = decodeURIComponent((req.url || "/").split("?")[0]);
   const requested = urlPath === "/" ? "/index.html" : urlPath;
-  const filePath = path.resolve(root, "." + requested);
-  if (!filePath.startsWith(root + path.sep) && filePath !== root) {
+  const isAssetRequest = requested === "/assets" || requested.startsWith("/assets/");
+  const base = isAssetRequest ? assetsRoot : root;
+  const relativePath = isAssetRequest ? requested.slice("/assets".length) : requested;
+  const filePath = path.resolve(base, "." + relativePath);
+  if (!filePath.startsWith(base + path.sep) && filePath !== base) {
     res.writeHead(403);
     res.end("Forbidden");
     return;

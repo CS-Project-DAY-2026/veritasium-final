@@ -90,21 +90,18 @@
                 <button type="button" class="case-btn" data-admin-jump="001:newsroom">001 Newsroom</button>
                 <button type="button" class="case-btn" data-admin-jump="001:lab">001 Lab</button>
                 <button type="button" class="case-btn" data-admin-jump="001:witness">001 Witness</button>
-                <button type="button" class="case-btn" data-admin-jump="001:ai">001 AI</button>
                 <button type="button" class="case-btn" data-admin-jump="001:verdict">001 Verdict</button>
 
                 <button type="button" class="case-btn" data-admin-jump="002:hq">002 HQ</button>
                 <button type="button" class="case-btn" data-admin-jump="002:intake">002 Intake</button>
                 <button type="button" class="case-btn" data-admin-jump="002:lab">002 Lab</button>
                 <button type="button" class="case-btn" data-admin-jump="002:witness">002 Witness</button>
-                <button type="button" class="case-btn" data-admin-jump="002:ai">002 AI</button>
                 <button type="button" class="case-btn" data-admin-jump="002:verdict">002 Verdict</button>
 
                 <button type="button" class="case-btn" data-admin-jump="003:hq">003 HQ</button>
                 <button type="button" class="case-btn" data-admin-jump="003:intake">003 Intake</button>
                 <button type="button" class="case-btn" data-admin-jump="003:lab">003 Lab</button>
                 <button type="button" class="case-btn" data-admin-jump="003:witness">003 Witness</button>
-                <button type="button" class="case-btn" data-admin-jump="003:ai">003 AI</button>
                 <button type="button" class="case-btn" data-admin-jump="003:verdict">003 Verdict</button>
             </div>
         </section>
@@ -316,7 +313,6 @@
                     <li>Digital Newsroom</li>
                     <li>Evidence Laboratory</li>
                     <li>Witness Room</li>
-                    <li>AI Analysis Centre</li>
                     <li>Verdict Room</li>
                 </ol>
             </aside>
@@ -361,7 +357,6 @@
                     <li>Case 002 Evidence Intake</li>
                     <li>Evidence Laboratory</li>
                     <li>Witness Room</li>
-                    <li>AI Analysis Centre</li>
                     <li>Verdict Room</li>
                 </ol>
             </aside>
@@ -765,8 +760,8 @@
                     <span id="c2wCheckInterview">○ 2 Witness interviews complete (6/6 questions)</span>
                     <span id="c2wCheckFacts">○ 4 Key facts discovered &amp; classified</span>
                 </div>
-                <p id="c2wStatus" role="status">Ask all questions and evaluate both witnesses to unlock the AI Analysis Centre.</p>
-                <button type="button" class="case-btn primary" id="finishWitness002" hidden>Unlock AI Analysis Centre (Stage 3)</button>
+                <p id="c2wStatus" role="status">Ask all questions and evaluate both witnesses to unlock the Verdict Room.</p>
+                <button type="button" class="case-btn primary" id="finishWitness002" hidden>Proceed to Verdict Room</button>
             </footer>
         </div>
     </main>
@@ -1176,8 +1171,7 @@
                     <span>✓ Stop 02: Evidence Intake</span>
                     <span>✓ Stop 03: Evidence Lab</span>
                     <span>✓ Stop 04: Witness Room</span>
-                    <span>✓ Stop 05: AI Analysis Centre</span>
-                    <span>✓ Stop 06: Verdict &amp; Completion</span>
+                    <span>✓ Stop 05: Verdict &amp; Completion</span>
                 </div>
                 <p id="c2CompletionFooterStatus" role="status">Case 002 is marked complete. Return to Case Selection to view updated dossier status or launch Case 001.</p>
                 <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
@@ -1226,7 +1220,6 @@
                     <li>Case 003 Evidence Intake</li>
                     <li>Evidence Laboratory</li>
                     <li>Witness Room</li>
-                    <li>AI Analysis Centre</li>
                     <li>Verdict Room</li>
                 </ol>
             </aside>
@@ -1715,10 +1708,10 @@
                     <span id="c3wCheckFacts">○ 6 Key facts discovered &amp; logged</span>
                     <span id="c3wCheckEvaluated">○ 2 Witness roles &amp; evidentiary limits verified</span>
                 </div>
-                <p id="c3wStatus" role="status">Ask all questions and evaluate both witnesses to unlock the Case 003 AI Analysis Centre.</p>
+                <p id="c3wStatus" role="status">Ask all questions and evaluate both witnesses to unlock the Verdict Room.</p>
                 <div style="display: flex; gap: 0.75rem; flex-wrap: wrap; margin-top: 12px;">
                     <button type="button" class="secondary-btn" id="c3BackToLabBtn">Review Evidence Laboratory</button>
-                    <button type="button" class="case-btn primary" id="finishWitness003" hidden>Unlock AI Analysis Centre (Stage 3)</button>
+                    <button type="button" class="case-btn primary" id="finishWitness003" hidden>Proceed to Verdict Room</button>
                 </div>
             </footer>
         </div>
@@ -2110,8 +2103,7 @@
                     <span>✓ Stop 02: Evidence Intake</span>
                     <span>✓ Stop 03: Evidence Lab</span>
                     <span>✓ Stop 04: Witness Room</span>
-                    <span>✓ Stop 05: AI Analysis Centre</span>
-                    <span>✓ Stop 06: Verdict &amp; Completion</span>
+                    <span>✓ Stop 05: Verdict &amp; Completion</span>
                 </div>
                 <p id="c3CompletionFooterStatus" role="status">Case 003 is marked complete. Return to Case Selection to view updated dossier status or play Cases 001 and 002.</p>
                 <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
@@ -2557,8 +2549,8 @@
                     <span id="wCheckWitnesses">○ 2 Witnesses interviewed &amp; evaluated</span>
                     <span id="wCheckLinks">○ 3 Evidence links identified</span>
                 </div>
-                <p id="witnessRoomStatus" role="status">Complete all Witness Room objectives to unlock the AI Analysis Centre.</p>
-                <button type="button" class="case-btn primary" id="finishWitnessRoom" hidden>Proceed to AI Analysis Centre</button>
+                <p id="witnessRoomStatus" role="status">Complete all Witness Room objectives to unlock the Verdict Room.</p>
+                <button type="button" class="case-btn primary" id="finishWitnessRoom" hidden>Proceed to Verdict Room</button>
             </footer>
         </div>
     </main>
@@ -2689,7 +2681,7 @@
         </div>
     </main>
 
-    <!-- INVESTIGATION STOP 06 // VERDICT ROOM -->
+    <!-- INVESTIGATION STOP 05 // VERDICT ROOM -->
     <main class="verdict-room scene-3d-shell" id="verdictRoom" hidden>
         <div class="spatial-stage lab-spatial" aria-hidden="true">
             <div class="spatial-ceiling-grid"></div>
@@ -2712,7 +2704,7 @@
                 <p class="eyebrow">Investigation stop 06 // Bureau Performance Dossier</p>
                 <h2>Final Investigator Grade &amp; Case Ruling.</h2>
                 <p>
-                    Your actions from the Digital Newsroom through the AI Analysis Centre have been graded out of 100
+                    Your actions from the Digital Newsroom through the Verdict Chamber have been graded out of 100
                     across the Bureau's three core standards and a written final ruling. Your conclusion is accepted in
                     your own words; relevant evidence concepts can earn up to 10 additional points.
                 </p>
@@ -2875,7 +2867,7 @@
                     <span id="vCheckNews">✓ Stop 02: Newsroom</span>
                     <span id="vCheckLab">✓ Stop 03: Evidence Lab</span>
                     <span id="vCheckWitness">✓ Stop 04: Witness Room</span>
-                    <span id="vCheckAi">✓ Stop 05: AI Analysis</span>
+                    <span>✓ Stop 05: Verdict Chamber</span>
                 </div>
                 <p id="verdictFooterStatus" role="status">Case 001 investigation closed. Review your pillar breakdown above.</p>
                 <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
@@ -3124,27 +3116,22 @@ function computeVerdictScores(answerPoints) {
         Math.min(t.newsExhibitsCollected, 3) +
         Math.min(t.labCluesReviewed, 3) +
         Math.min(t.witnessCluesReviewed, 3) +
-        Math.min(t.witnessQuestionsAsked, 6) +
-        Math.min(t.aiPromptsQueried, 3);
-    const accountability = Math.max(0, Math.min(weights.accountability, Math.round((totalDiligenceActions / 18) * weights.accountability)));
+        Math.min(t.witnessQuestionsAsked, 6);
+    const accountability = Math.max(0, Math.min(weights.accountability, Math.round((totalDiligenceActions / 15) * weights.accountability)));
 
     const totalEvaluations =
         Math.min(t.labArtifactsVerified, 4) +
-        Math.min(t.witnessesEvaluated, 2) +
-        Math.min(t.aiAuditsCompleted, 3);
-    const totalEvalMistakes =
-        t.labArtifactMistakes + t.witnessEvalMistakes + t.aiAuditMistakes;
-    const rawIntegrity = Math.round((totalEvaluations / 9) * weights.integrity);
+        Math.min(t.witnessesEvaluated, 2);
+    const totalEvalMistakes = t.labArtifactMistakes + t.witnessEvalMistakes;
+    const rawIntegrity = Math.round((totalEvaluations / 6) * weights.integrity);
     const integrityDeduction = Math.min(rawIntegrity, totalEvalMistakes * 2);
     const integrity = Math.max(0, rawIntegrity - integrityDeduction);
 
     const totalCorrelations =
         Math.min(t.labLinksEstablished, 3) +
-        Math.min(t.witnessLinksEstablished, 3) +
-        Math.min(t.aiLinksReconciled, 3);
-    const totalLinkMistakes =
-        t.labLinkMistakes + t.witnessLinkMistakes + t.aiLinkMistakes;
-    const rawResponsibility = Math.round((totalCorrelations / 9) * weights.responsibility);
+        Math.min(t.witnessLinksEstablished, 3);
+    const totalLinkMistakes = t.labLinkMistakes + t.witnessLinkMistakes;
+    const rawResponsibility = Math.round((totalCorrelations / 6) * weights.responsibility);
     const responsibilityDeduction = Math.min(rawResponsibility, Math.round(totalLinkMistakes * (weights.responsibility / 20)));
     const responsibility = Math.max(0, rawResponsibility - responsibilityDeduction);
 
@@ -3167,7 +3154,7 @@ function computeVerdictScores(answerPoints) {
 
     const explanation =
         totalMistakes === 0 && total >= 95
-            ? "Exemplary investigation: you discovered every exhibit, verified the primary server ledger against witness testimony, exposed AI overreach, and kept unverified intent open."
+            ? "Exemplary investigation: you discovered every exhibit, verified the primary server ledger against witness testimony, and kept unverified intent open."
             : `Earned ${pointsAwarded} base points with ${deductions} point${deductions === 1 ? "" : "s"} deducted for ${totalMistakes} earlier misclassification${totalMistakes === 1 ? "" : "s"}.`;
 
     return {
@@ -3262,8 +3249,8 @@ function openCasePreview(caseId) {
 const beats = [
     "At 6:02 pm yesterday, an emergency announcement vanished from the Aether City feed. By morning, thousands of citizens were sharing one claim: <strong>officials deleted it on purpose.</strong>",
     "Nobody has shown proof either way. Your job is to find out what actually happened, and to say clearly what can only be called unverified.",
-    "You will work through six stops, together with a team of up to five investigators. Judge every claim as <strong>Supported, Contradicted, Unverified or Misleading.</strong>",
-    "At the AI Analysis Centre, an AI assistant will offer explanations. It is useful, and it is not always right. Check what it says against the evidence. We score you on <strong>Accountability, Integrity and Responsibility.</strong>"
+    "You will work through five stops, together with a team of up to five investigators. Judge every claim as <strong>Supported, Contradicted, Unverified or Misleading.</strong>",
+    "At the Verdict Chamber, weigh the records and witness testimony, then state what is supported and what remains unverified. We score you on <strong>Accountability, Integrity and Responsibility.</strong>"
 ];
 
 const startButton = document.getElementById("startButton");
@@ -4020,7 +4007,7 @@ function updateCase002WitnessProgress() {
     }
 
     if (totalAsked >= 6 && totalDiscovered >= 4 && evaluatedWitnessesC2.size === 2) {
-        c2wStatus.textContent = "Case 002 Witness Room complete! AI Analysis Centre unlocked.";
+        c2wStatus.textContent = "Case 002 Witness Room complete! Verdict Room unlocked.";
         if (finishWitness002) {
             finishWitness002.hidden = false;
             finishWitness002.disabled = false;
@@ -4151,9 +4138,9 @@ function initCase002WitnessRoom() {
                 route002Items[3].className = "done";
                 route002Items[4].className = "current";
                 witnessRoom002Screen.hidden = true;
-                if (aiCentre002Screen) aiCentre002Screen.hidden = false;
+                if (verdictRoom002Screen) verdictRoom002Screen.hidden = false;
                 window.scrollTo(0, 0);
-                initCase002AiCentre();
+                renderCase002VerdictRoom();
             });
         }
 
@@ -4576,14 +4563,12 @@ function computeCase002AirScores() {
     const intakeDiligence = Math.min(collectedEvidence002.size, 5) / 5; // 5 pts
     const labDiligence = Math.min(inspectedExhibits002.size, 5) / 5; // 5 pts
     const witnessDiligence = Math.min(askedQuestionsC2.marcus.size + askedQuestionsC2.elena.size, 6) / 6; // 5 pts
-    const aiDiligence = c2AiSummaryReviewed ? 1 : 0; // 3 pts
     const verdictDiligence = Math.min(verdict002VerifiedIds.size, 5) / 5; // 7 pts
 
     const accountability = Math.max(0, Math.min(weights.accountability, Math.round(
         intakeDiligence * 5 +
         labDiligence * 5 +
-        witnessDiligence * 5 +
-        aiDiligence * 3 +
+        witnessDiligence * 8 +
         verdictDiligence * 7
     )));
 
@@ -4595,7 +4580,6 @@ function computeCase002AirScores() {
     const integrity = Math.max(0, weights.integrity - integrityDeduction);
 
     const totalResponsibilityMistakes =
-        c2AiAuditMistakes +
         case002Telemetry.verdictMistakes +
         case002Telemetry.reasonAttempts;
     const rationalePoints = Math.min(10, Array.from(verdict002EvidencePoints.values()).reduce((sum, points) => sum + (Number.isFinite(points) ? points : 0), 0));
@@ -4608,7 +4592,7 @@ function computeCase002AirScores() {
     const deductions = integrityDeduction + responsibilityDeduction;
     const explanation =
         total === 100
-            ? "Full 100/100 AIR score: You verified all primary records, refused to treat AI confidence or visual realism as proof, and kept video origin unverified."
+            ? "Full 100/100 AIR score: You verified all primary records, treated visual realism as insufficient proof, and kept video origin unverified."
             : `Awarded ${pointsAwarded} points across evidence gathering, uncertainty handling, and rationale quality, with ${deductions} point${deductions === 1 ? "" : "s"} deducted for revision errors.`;
 
     return {
@@ -4649,8 +4633,8 @@ function markCase002CompleteOnSelectionScreen() {
 }
 
 function renderCase002CompletionScreen() {
-    if (route002Items && route002Items[5]) {
-        route002Items[5].className = "done";
+    if (route002Items && route002Items[4]) {
+        route002Items[4].className = "done";
     }
     markCase002CompleteOnSelectionScreen();
 
@@ -4918,7 +4902,7 @@ function resetAllCase002State() {
         c2wCheckFacts.textContent = "○ 4 Key facts discovered & classified";
         c2wCheckFacts.classList.remove("done");
     }
-    if (c2wStatus) c2wStatus.textContent = "Ask all questions and evaluate both witnesses to unlock the AI Analysis Centre.";
+    if (c2wStatus) c2wStatus.textContent = "Ask all questions and evaluate both witnesses to unlock the Verdict Room.";
     if (finishWitness002) finishWitness002.hidden = true;
 
     c2AiSummaryReviewed = false;
@@ -5883,7 +5867,7 @@ function updateCase003WitnessProgress() {
 
     if (totalAsked >= 6 && totalDiscovered >= 6 && evaluatedWitnessesC3.size === 2) {
         if (c3wStatus) {
-            c3wStatus.textContent = "Case 003 Witness Room complete! AI Analysis Centre unlocked.";
+            c3wStatus.textContent = "Case 003 Witness Room complete! Verdict Room unlocked.";
             c3wStatus.className = "status true-feedback";
         }
         if (finishWitness003) {
@@ -6030,9 +6014,9 @@ function initCase003WitnessRoom() {
                 route003Items[3].className = "done";
                 route003Items[4].className = "current";
                 if (witnessRoom003Screen) witnessRoom003Screen.hidden = true;
-                if (aiCentre003Screen) aiCentre003Screen.hidden = false;
+                if (verdictRoom003Screen) verdictRoom003Screen.hidden = false;
                 window.scrollTo(0, 0);
-                initCase003AiCentre();
+                renderCase003VerdictRoom();
             });
         }
 
@@ -6465,14 +6449,12 @@ function computeCase003AirScores() {
     const intakeDiligence = Math.min(collectedEvidence003.size, 5) / 5; // 5 pts
     const recordsDiligence = Math.min(openedRecords003.size, 3) / 3; // 4 pts
     const witnessDiligence = Math.min(askedQuestionsC3.sen.size + askedQuestionsC3.nadia.size, 6) / 6; // 6 pts
-    const aiDiligence = c3AiSummaryReviewed ? 1 : 0; // 3 pts
     const verdictDiligence = Math.min(verdict003VerifiedIds.size, 4) / 4; // 7 pts
 
     const accountability = Math.max(0, Math.min(weights.accountability, Math.round(
         intakeDiligence * 5 +
         recordsDiligence * 4 +
-        witnessDiligence * 6 +
-        aiDiligence * 3 +
+        witnessDiligence * 9 +
         verdictDiligence * 7
     )));
 
@@ -6484,7 +6466,6 @@ function computeCase003AirScores() {
     const integrity = Math.max(0, weights.integrity - integrityDeduction);
 
     const totalResponsibilityMistakes =
-        case003Telemetry.aiAuditMistakes +
         case003Telemetry.verdictMistakes +
         case003Telemetry.reasonAttempts;
     const rationalePoints = Math.min(10, Array.from(verdict003EvidencePoints.values()).reduce((sum, points) => sum + (Number.isFinite(points) ? points : 0), 0));
@@ -6538,8 +6519,8 @@ function markCase003CompleteOnSelectionScreen() {
 }
 
 function renderCase003CompletionScreen() {
-    if (route003Items && route003Items[5]) {
-        route003Items[5].className = "done";
+    if (route003Items && route003Items[4]) {
+        route003Items[4].className = "done";
     }
     markCase003CompleteOnSelectionScreen();
 
@@ -6825,7 +6806,7 @@ function resetAllCase003State() {
         c3wCheckEvaluated.classList.remove("done");
     }
     if (c3wStatus) {
-        c3wStatus.textContent = "Ask all questions and evaluate both witnesses to unlock the Case 003 AI Analysis Centre.";
+        c3wStatus.textContent = "Ask all questions and evaluate both witnesses to unlock the Verdict Room.";
         c3wStatus.className = "status";
     }
     if (finishWitness003) finishWitness003.hidden = true;
@@ -7991,9 +7972,9 @@ function initWitnessRoom() {
                 routeItems[4].className = "current";
 
                 witnessRoomScreen.hidden = true;
-                aiCentreScreen.hidden = false;
+                verdictRoomScreen.hidden = false;
                 window.scrollTo(0, 0);
-                initAiCentre();
+                renderVerdictRoom();
             });
         }
 
@@ -8361,7 +8342,7 @@ function initAiCentre() {
     updateAiCentreProgress();
 }
 
-/* ---------- Case 001: Stage 4: Verdict Room (Stop 06) ---------- */
+/* ---------- Case 001: Verdict Room (Stop 05) ---------- */
 const verdictRoomScreen = document.getElementById("verdictRoom");
 const verdictTotalScoreEl = document.getElementById("verdictTotalScore");
 const verdictRankBadgeEl = document.getElementById("verdictRankBadge");
@@ -8384,7 +8365,6 @@ const verdictFinalRulingEl = document.getElementById("verdictFinalRuling");
 const vCheckNewsEl = document.getElementById("vCheckNews");
 const vCheckLabEl = document.getElementById("vCheckLab");
 const vCheckWitnessEl = document.getElementById("vCheckWitness");
-const vCheckAiEl = document.getElementById("vCheckAi");
 const verdictFooterStatusEl = document.getElementById("verdictFooterStatus");
 const case001FinalRulingOriginal = verdictFinalRulingEl ? verdictFinalRulingEl.textContent.trim() : "";
 let finalVerdictAnswerPoints = 0;
@@ -8413,8 +8393,7 @@ function renderVerdictRoom() {
     const checks = {
         news: t.newsExhibitsCollected >= 3,
         lab: t.labCluesReviewed >= 3 && t.labArtifactsVerified >= 4 && t.labLinksEstablished >= 3,
-        witness: t.witnessCluesReviewed >= 3 && t.witnessesEvaluated >= 2 && t.witnessLinksEstablished >= 3,
-        ai: t.aiPromptsQueried >= 3 && t.aiAuditsCompleted >= 3 && t.aiLinksReconciled >= 3
+        witness: t.witnessCluesReviewed >= 3 && t.witnessesEvaluated >= 2 && t.witnessLinksEstablished >= 3
     };
     const setCheck = (element, done, label) => {
         if (!element) return;
@@ -8424,7 +8403,6 @@ function renderVerdictRoom() {
     setCheck(vCheckNewsEl, checks.news, `Stop 02: Newsroom (${Math.min(t.newsExhibitsCollected, 3)}/3 exhibits)`);
     setCheck(vCheckLabEl, checks.lab, `Stop 03: Evidence Lab (${Math.min(t.labArtifactsVerified, 4)}/4 artifacts, ${Math.min(t.labLinksEstablished, 3)}/3 links)`);
     setCheck(vCheckWitnessEl, checks.witness, `Stop 04: Witness Room (${Math.min(t.witnessesEvaluated, 2)}/2 evaluations, ${Math.min(t.witnessLinksEstablished, 3)}/3 links)`);
-    setCheck(vCheckAiEl, checks.ai, `Stop 05: AI Analysis (${Math.min(t.aiAuditsCompleted, 3)}/3 audits, ${Math.min(t.aiLinksReconciled, 3)}/3 reconciliations)`);
     const outstanding = Object.keys(checks).filter(key => !checks[key]);
     if (verdictFooterStatusEl) {
         verdictFooterStatusEl.textContent = finalVerdictSubmitted
@@ -8484,21 +8462,21 @@ function renderVerdictRoom() {
 
         if (noteAccountabilityEl) {
             noteAccountabilityEl.textContent =
-                `Collected ${t.newsExhibitsCollected}/3 newsroom exhibits, reviewed ${t.labCluesReviewed + t.witnessCluesReviewed}/6 case briefs, asked ${t.witnessQuestionsAsked}/6 witness questions, and queried ${t.aiPromptsQueried}/3 AI prompts.`;
+                `Collected ${t.newsExhibitsCollected}/3 newsroom exhibits, reviewed ${t.labCluesReviewed + t.witnessCluesReviewed}/6 case briefs, and asked ${t.witnessQuestionsAsked}/6 witness questions.`;
         }
 
         if (noteIntegrityEl) {
             noteIntegrityEl.textContent =
                 scores.totalEvalMistakes === 0
-                    ? `Verified all 4 forensic artifacts, 2 witness testimonies, and 3 AI explanations on the first attempt with zero false logs.`
-                    : `Completed all 9 forensic & AI evaluations with ${scores.totalEvalMistakes} incorrect classification attempt${scores.totalEvalMistakes > 1 ? "s" : ""} penalized.`;
+                    ? `Verified all 4 forensic artifacts and 2 witness testimonies on the first attempt with zero false logs.`
+                    : `Completed all 6 forensic and witness evaluations with ${scores.totalEvalMistakes} incorrect classification attempt${scores.totalEvalMistakes > 1 ? "s" : ""} penalized.`;
         }
 
         if (noteResponsibilityEl) {
             noteResponsibilityEl.textContent =
                 scores.totalLinkMistakes === 0
-                    ? `Established all 9 evidence correlations across the Lab, Witness Room, and AI Centre without jumping to unsupported conclusions.`
-                    : `Established all 9 corroborating links with ${scores.totalLinkMistakes} mismatched pairing attempt${scores.totalLinkMistakes > 1 ? "s" : ""} penalized.`;
+                    ? `Established all 6 evidence correlations across the Lab and Witness Room without jumping to unsupported conclusions.`
+                    : `Established all 6 corroborating links with ${scores.totalLinkMistakes} mismatched pairing attempt${scores.totalLinkMistakes > 1 ? "s" : ""} penalized.`;
         }
     }
 
@@ -8514,7 +8492,7 @@ function renderVerdictRoom() {
         });
     }
 
-    if (routeItems && routeItems[5]) routeItems[5].className = "done";
+    if (routeItems && routeItems[4]) routeItems[4].className = "done";
     if (submitFinalVerdictAnswerBtn) submitFinalVerdictAnswerBtn.disabled = finalVerdictSubmitted;
     if (finalVerdictLeaderboardSection) finalVerdictLeaderboardSection.hidden = !finalVerdictSubmitted;
     if (finalVerdictSubmitted) {
@@ -8650,7 +8628,7 @@ function resetAllCase001State() {
         wCheckLinks.textContent = "○ 3 Evidence links identified";
         wCheckLinks.classList.remove("done");
     }
-    if (witnessRoomStatus) witnessRoomStatus.textContent = "Complete all Witness Room objectives to unlock the AI Analysis Centre.";
+    if (witnessRoomStatus) witnessRoomStatus.textContent = "Complete all Witness Room objectives to unlock the Verdict Room.";
     if (finishWitnessRoom) finishWitnessRoom.hidden = true;
 
     queriedAiIds.clear();
@@ -8811,21 +8789,18 @@ function adminJumpTo(target) {
         if (stage === "newsroom") { newsroom.hidden = false; }
         if (stage === "lab") { labScreen.hidden = false; initEvidenceLab(); }
         if (stage === "witness") { witnessRoomScreen.hidden = false; initWitnessRoom(); }
-        if (stage === "ai") { aiCentreScreen.hidden = false; initAiCentre(); }
         if (stage === "verdict") { verdictRoomScreen.hidden = false; renderVerdictRoom(); }
     } else if (caseId === "002") {
         if (stage === "hq") { hq002.hidden = false; resetHqBriefing002(); }
         if (stage === "intake") { newsroom002.hidden = false; }
         if (stage === "lab") { lab002.hidden = false; initCase002Lab(); }
         if (stage === "witness") { witnessRoom002Screen.hidden = false; initCase002WitnessRoom(); }
-        if (stage === "ai") { aiCentre002Screen.hidden = false; initCase002AiCentre(); }
         if (stage === "verdict") { verdictRoom002Screen.hidden = false; renderCase002VerdictRoom(); }
     } else if (caseId === "003") {
         if (stage === "hq") { hq003.hidden = false; resetHqBriefing003(); }
         if (stage === "intake") { newsroom003.hidden = false; }
         if (stage === "lab") { lab003.hidden = false; initCase003Lab(); }
         if (stage === "witness") { witnessRoom003Screen.hidden = false; initCase003WitnessRoom(); }
-        if (stage === "ai") { aiCentre003Screen.hidden = false; initCase003AiCentre(); }
         if (stage === "verdict") { verdictRoom003Screen.hidden = false; renderCase003VerdictRoom(); }
     }
 
@@ -9146,20 +9121,6 @@ function isWitnessComplete(caseId) {
     return false;
 }
 
-function isAiComplete(caseId) {
-    if (isAdminBypass) return true;
-    if (caseId === "case001") {
-        return auditedAiIds.size >= 3 && reconciledAiLinks.size >= 3;
-    }
-    if (caseId === "case002") {
-        return c2AiSummaryReviewed && auditedC2AiIds.size >= 4;
-    }
-    if (caseId === "case003") {
-        return c3AiSummaryReviewed && auditedC3AiIds.size >= 4;
-    }
-    return false;
-}
-
 function syncCase001ClueDiligence() {
     const count = Math.min(3, collectedEvidence.size);
     investigationTelemetry.newsExhibitsCollected = count;
@@ -9174,20 +9135,19 @@ window.VeritasiumGame = {
     getSavedProgressIds: getAllEvidenceProgressIds,
 
     canEnterStage(caseId, stage) {
+        if (stage === "ai") return false;
         if (isAdminBypass) return true;
         if (stage === "hub" || stage === "newsroom" || stage === "intake") return true;
         if (stage === "lab") return isNewsroomComplete(caseId);
         if (stage === "witness") return isNewsroomComplete(caseId) && isLabComplete(caseId);
-        if (stage === "ai") return isNewsroomComplete(caseId) && isLabComplete(caseId) && isWitnessComplete(caseId);
-        if (stage === "verdict") return isNewsroomComplete(caseId) && isLabComplete(caseId) && isWitnessComplete(caseId) && isAiComplete(caseId);
+        if (stage === "verdict") return isNewsroomComplete(caseId) && isLabComplete(caseId) && isWitnessComplete(caseId);
         return false;
     },
 
     getStageLockReason(caseId, stage) {
         if (stage === "lab") return "FORENSIC LAB LOCKED // Discover and assess all intake exhibits in the Newsroom first.";
         if (stage === "witness") return "WITNESS ROOM LOCKED // Complete all Forensic Laboratory assessments and correlations first.";
-        if (stage === "ai") return "AI CENTRE LOCKED // Complete all witness interviews and evaluations first.";
-        if (stage === "verdict") return "VERDICT CHAMBER LOCKED // Audit all AI claims and complete prior checks first.";
+        if (stage === "verdict") return "VERDICT CHAMBER LOCKED // Complete the newsroom, lab and witness assessments first.";
         return "STAGE LOCKED // complete the previous investigation room first.";
     },
 
@@ -10179,11 +10139,6 @@ window.VeritasiumGame = {
                     done: isWitnessComplete("case001"),
                     detail: `Devon Hale & Mira Solis interviewed (${t.witnessQuestionsAsked}/6 questions) and linked (${establishedWLinks.size}/3).`
                 },
-                {
-                    label: "AI Analysis Centre",
-                    done: isAiComplete("case001"),
-                    detail: `${auditedAiIds.size}/3 AI claims audited & ${reconciledAiLinks.size}/3 reconciled.`
-                }
             ];
             const missing = summaryItems.filter(s => !s.done).map(s => s.label);
             return {
@@ -10208,7 +10163,6 @@ window.VeritasiumGame = {
                 { label: "Intake Exhibits (01–03)", done: isNewsroomComplete("case002"), detail: `${collectedEvidence002.size}/5 total exhibits logged; Ex 01–03 assessed.` },
                 { label: "Forensic Lab (Ex 04–05 & 4 Claims)", done: isLabComplete("case002"), detail: `${evaluatedClaims002.size}/4 spoken claims verified against Municipal Bulletin.` },
                 { label: "Witness Interviews", done: isWitnessComplete("case002"), detail: `Marcus Thorn & Elena Rostova evaluated (${askedQuestionsC2.marcus.size + askedQuestionsC2.elena.size}/6 questions).` },
-                { label: "AI Analysis Centre", done: isAiComplete("case002"), detail: `${auditedC2AiIds.size}/4 AI statements audited.` }
             ];
             const missing = summaryItems.filter(s => !s.done).map(s => s.label);
             const allItems = [case002VerdictClaims.main, ...case002VerdictClaims.supporting];
@@ -10249,7 +10203,6 @@ window.VeritasiumGame = {
             { label: "Intake Exhibits (01–03)", done: isNewsroomComplete("case003"), detail: `${collectedEvidence003.size}/5 total records logged; Ex 01–03 assessed.` },
             { label: "Forensic Lab (Comparison, #REV-088, #ARC-2026-088)", done: isLabComplete("case003"), detail: `${connectedChanges003.size}/4 change links & ${verifiedSeparation003.size}/4 boundaries verified.` },
             { label: "Witness Interviews", done: isWitnessComplete("case003"), detail: `R. Sen & Nadia Patel evaluated (${askedQuestionsC3.sen.size + askedQuestionsC3.nadia.size}/6 questions).` },
-            { label: "AI Analysis Centre", done: isAiComplete("case003"), detail: `${auditedC3AiIds.size}/4 AI statements audited.` }
         ];
         const missing = summaryItems.filter(s => !s.done).map(s => s.label);
         const priorLabels = {
@@ -10285,7 +10238,7 @@ window.VeritasiumGame = {
 
     submitFinalVerdict(caseId, payload) {
         if (caseId === "case001") {
-            if (!isNewsroomComplete("case001") || !isLabComplete("case001") || !isWitnessComplete("case001") || !isAiComplete("case001")) {
+            if (!isNewsroomComplete("case001") || !isLabComplete("case001") || !isWitnessComplete("case001")) {
                 return { ok: false, message: "Complete all required room assessments before submitting your final verdict." };
             }
             const answer = String((payload && payload.writtenAnswer) || "").trim();
@@ -10307,8 +10260,8 @@ window.VeritasiumGame = {
         }
 
         if (caseId === "case002") {
-            if (!isNewsroomComplete("case002") || !isLabComplete("case002") || !isWitnessComplete("case002") || !isAiComplete("case002")) {
-                return { ok: false, message: "Complete all required assessments across Intake, Lab, Witness Room, and AI Centre first." };
+            if (!isNewsroomComplete("case002") || !isLabComplete("case002") || !isWitnessComplete("case002")) {
+                return { ok: false, message: "Complete all required assessments across Intake, Lab and Witness Room first." };
             }
             const allItems = [case002VerdictClaims.main, ...case002VerdictClaims.supporting];
             const answers = (payload && payload.claims) || {};
@@ -10364,8 +10317,8 @@ window.VeritasiumGame = {
         }
 
         if (caseId === "case003") {
-            if (!isNewsroomComplete("case003") || !isLabComplete("case003") || !isWitnessComplete("case003") || !isAiComplete("case003")) {
-                return { ok: false, message: "Complete all required assessments across Intake, Lab, Witness Room, and AI Centre first." };
+            if (!isNewsroomComplete("case003") || !isLabComplete("case003") || !isWitnessComplete("case003")) {
+                return { ok: false, message: "Complete all required assessments across Intake, Lab and Witness Room first." };
             }
             const answers = (payload && payload.claims) || {};
             const itemFeedback = {};
