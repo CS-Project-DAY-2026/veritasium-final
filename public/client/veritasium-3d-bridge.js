@@ -2304,29 +2304,6 @@
       false
     );
 
-    document.addEventListener(
-      "click",
-      (e) => {
-        const btn = e.target.closest("button");
-        if (!btn) return;
-        const caseKey = {
-          submitFinalVerdictAnswer: "case001",
-          c2SubmitVerdictBtn: "case002",
-          c3SubmitVerdictBtn: "case003"
-        }[btn.id];
-        if (!caseKey) return;
-
-        setTimeout(() => {
-          const game = window.VeritasiumGame;
-          if (game && typeof game.isCaseCompleted === "function" &&
-              game.isCaseCompleted(caseKey) &&
-              window.Veritasium3D && typeof window.Veritasium3D.stopBackgroundMusic === "function") {
-            window.Veritasium3D.stopBackgroundMusic();
-          }
-        }, 0);
-      },
-      false
-    );
 
     document.addEventListener("keydown", (e) => {
       if (e.key.toLowerCase() !== "e") return;
