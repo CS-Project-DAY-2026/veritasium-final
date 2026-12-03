@@ -401,13 +401,10 @@
         skipUnavailableBackgroundTrack(new Error("Audio file could not be loaded."));
       });
       backgroundMusic.addEventListener("ended", () => {
-        if (!backgroundMusicEnabled) return;
-        if (callbacks.isCaseCompleted && callbacks.isCaseCompleted(activeCaseId)) {
-          stopBackgroundMusic();
-          return;
-        }
-        backgroundTrackFailures = 0;
-        loadBackgroundTrack(backgroundTrackIndex + 1);
+      if (!backgroundMusicEnabled) return;
+
+      backgroundTrackFailures = 0;
+      loadBackgroundTrack(backgroundTrackIndex + 1);
       });
     }
 
