@@ -3,8 +3,9 @@ const fs = require("fs");
 const path = require("path");
 
 const repositoryRoot = path.resolve(__dirname, "..");
-const root = path.join(repositoryRoot, "client");
-const assetsRoot = path.join(repositoryRoot, "assets");
+const publicRoot = path.join(repositoryRoot, "public");
+const root = path.join(publicRoot, "client");
+const assetsRoot = path.join(publicRoot, "assets");
 const port = Number(process.env.PORT || 4173);
 const types = {
   ".html": "text/html; charset=utf-8",
@@ -43,6 +44,6 @@ http.createServer((req, res) => {
     });
     res.end(data);
   });
-}).listen(port, "127.0.0.1", () => {
-  console.log(`Veritasium available at http://127.0.0.1:${port}`);
+}).listen(port, "0.0.0.0", () => {
+  console.log(`Veritasium available at http://localhost:${port}`);
 });
